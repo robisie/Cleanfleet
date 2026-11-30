@@ -40,7 +40,7 @@ export function fleetOptions(input={}){return {layout:'vehicle-lines',includeUna
 export function fleetLineItems(snapshot){
  return snapshot.flatMap(row=>[{plate:row.plate,price:Number(row.wash_base_cost??row.cost),additional:false},...(row.additional_services||[]).map(item=>({name:'Usługa dodatkowa — '+item.name,price:Number(item.price),additional:true}))]);
 }
-export function guardFleetPayload(payload,attachment){
+export function guardFleetPayload(payload,attachment,{issued=false}={}){
  if(!attachment)return payload;
  if((payload.documentType||'standard')!=='standard')throw Error('Wybrane auta można rozliczyć tylko zwykłą fakturą.');
  if(decimal(payload.globalDiscount||'0')!==0)throw Error('Kwoty aut nie mogą mieć dodatkowych rabatów ani wyrównań.');
@@ -49,11 +49,14 @@ export function guardFleetPayload(payload,attachment){
  const amountError='Kwota faktury musi odpowiadać wybranym autom. Zmień wybór w CleanFleet.';
  if(attachment.options?.layout==='vehicle-lines'){
   const expected=fleetLineItems(attachment.snapshot);
+  const editable=issued&&!!attachment.cf_invoice_id;
   if(payload.correction||payload.currency!==cur||payload.lines?.length!==expected.length||payload.lines.some((line,i)=>{
-   const item=expected[i];
-   return Number(line.qty)!==1||Math.round(Number(String(line.price).replace(',','.'))*100)!==Math.round(item.price*100)||(item.additional?line.name!==item.name:!String(line.name).endsWith(' — '+item.plate)||!String(line.name).slice(0,-(' — '+item.plate).length).trim());
-  }))throw Error('Każda pozycja prania i usługi dodatkowej musi odpowiadać wybranemu pojazdowi, kolejności i kwocie.');
-  if(invoiceAmount(payload)!==cents)throw Error(amountError);
+   const item=expected[i],suffix=' — '+item.plate,name=String(line.name||'').trim();
+   if(!item.additional&&(!name.endsWith(suffix)||!name.slice(0,-suffix.length).trim()))return true;
+   if(editable)return item.additional&&!/^Usługa dodatkowa — .+/.test(name);
+   return Number(line.qty)!==1||Math.round(Number(String(line.price).replace(',','.'))*100)!==Math.round(item.price*100)||(item.additional&&name!==item.name);
+  }))throw Error(editable?'Zachowaj kolejność pozycji, numery rejestracyjne i przedrostek „Usługa dodatkowa — ”.':'Każda pozycja prania i usługi dodatkowej musi odpowiadać wybranemu pojazdowi, kolejności i kwocie.');
+  if(!editable&&invoiceAmount(payload)!==cents)throw Error(amountError);
   return {...payload,source:{app:'cleanfleet',id:attachment.company_id,fleetId:attachment.invoice_id,fleetLayout:'vehicle-lines'}};
  }
  if(payload.correction||payload.lines?.length!==1||Number(payload.lines[0].qty)!==1||Math.round(Number(String(payload.lines[0].price).replace(',','.'))*100)!==cents||payload.currency!==cur||invoiceAmount(payload)!==cents)throw Error(amountError);

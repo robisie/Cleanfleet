@@ -106,3 +106,19 @@ test('issued fleet prices and details can be edited without changing the reserve
  assert.throws(()=>F.guardFleetPayload({...changed,lines:lines.slice().reverse()},a,{issued:true}),/kolejność/);
  assert.throws(()=>F.guardFleetPayload({...changed,lines:lines.slice(0,2)},a,{issued:true}),/kolejność/);
 });
+
+test('removing a fleet wash uses its id and removes the entire group of lines',()=>{
+ const a=attachment();a.options={layout:'vehicle-lines'};a.cf_invoice_id='settlement';
+ a.snapshot[0]={...a.snapshot[0],plate:'SAME',cost:180.10,wash_base_cost:150.10,additional_services:[{name:'Ozonowanie',price:30}]};
+ a.snapshot[1]={...a.snapshot[1],plate:'SAME'};
+ assert.deepEqual(F.fleetWashGroups(a.snapshot),[
+  {id:'wash1',plate:'SAME',start:0,count:2},{id:'wash2',plate:'SAME',start:2,count:1}
+ ]);
+ const after=F.fleetWithoutWashes(a,['wash1']);
+ assert.deepEqual(after.snapshot.map(w=>w.id),['wash2']);
+ const lines=[{name:'Pranie — SAME',unit:'szt.',qty:'1',price:'50.20'}];
+ assert.equal(C.invoiceAmount(C.normalize(F.guardFleetPayload({...payload(),lines},after,{issued:true}))),5020);
+ assert.throws(()=>F.fleetWithoutWashes(a,['wash1','wash2']),/przynajmniej jedno/);
+ assert.throws(()=>F.fleetWithoutWashes(a,['wash1','wash1']),/Wybór prań/);
+ assert.throws(()=>F.fleetWithoutWashes(a,['other-invoice']),/Wybór prań/);
+});

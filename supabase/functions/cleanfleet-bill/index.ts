@@ -87,7 +87,7 @@ async function reminderContext(id:string,userId:string){
  const [template,smtp,recipient]=await Promise.all([savedReminderTemplate(userId),savedSmtp(userId),reminderRecipient(p.buyer||{})]);
  return {row,amount,...recipient,...reminderText(row,amount,template),configured:Boolean(smtp)};
 }
-async function canonicalFleet(id:string,payload:any){return guardFleetPayload(payload,await fleetAttachment(id));}
+async function canonicalFleet(id:string,payload:any,issued=false){return guardFleetPayload(payload,await fleetAttachment(id),{issued});}
 async function canonicalCorrection(payload:any){if(!payload?.correction)return payload;const parent=await invoice(payload.correction.originalId),seed=correctionSeed(parent);return {...payload,source:seed.source,correction:{...seed.correction,mode:payload.correction.mode,reason:payload.correction.reason}};}
 async function canonicalFinal(payload:any,userId:string,currentId?:string){
  if(payload?.documentType!=='final')return payload;
@@ -295,7 +295,7 @@ Deno.serve(async req=>{
   if(body.action==='bootstrap'){
    await reconcileVault(userId);
    const [invoices,parties,settings,counters,config,projects,companies,billing,payments,receipts,reminderDecisions,reminderSends]=await Promise.all([
-    db.from('bill_invoices').select('id,number,payload,revision,status,ksef_number,ksef_session,ksef_reference,ksef_message,created_at,updated_at').order('created_at',{ascending:false}).limit(1000),
+    db.from('bill_invoices').select('id,number,payload,revision,status,ksef_number,ksef_session,ksef_reference,ksef_message,send_attempt,created_at,updated_at').order('created_at',{ascending:false}).limit(1000),
     db.from('bill_parties').select('*').order('updated_at',{ascending:false}).limit(1000),db.from('bill_settings').select('payload').single(),db.from('bill_counters').select('*'),
     db.from('cf_ksef_credentials').select('nip').eq('user_id',userId).eq('environment','production').maybeSingle(),
     db.from('rs_projects').select('id,contract_number,name:payload->>name').eq('owner_id',userId).order('created_at',{ascending:false}).limit(250),
@@ -308,7 +308,7 @@ Deno.serve(async req=>{
    const page=body.page;
    if(!Number.isSafeInteger(page)||page<0||page>=100)throw Error('Nieprawidłowa strona historii korekt.');
    return json(checked(await db.from('bill_invoices')
-    .select('id,number,payload,revision,status,ksef_number,ksef_session,ksef_reference,ksef_message,created_at,updated_at')
+    .select('id,number,payload,revision,status,ksef_number,ksef_session,ksef_reference,ksef_message,send_attempt,created_at,updated_at')
     .not('payload->correction','is',null)
     .order('created_at',{ascending:false}).range(page*1000,page*1000+999)));
   }
@@ -326,7 +326,7 @@ Deno.serve(async req=>{
   }
   if(body.action==='search'){
    const q=String(body.q||'').replace(/[^\p{L}\p{N} /_.-]/gu,'').slice(0,100);
-   let query=db.from('bill_invoices').select('id,number,payload,revision,status,ksef_number,ksef_session,ksef_reference,ksef_message,created_at,updated_at').order('created_at',{ascending:false}).limit(1000);
+   let query=db.from('bill_invoices').select('id,number,payload,revision,status,ksef_number,ksef_session,ksef_reference,ksef_message,send_attempt,created_at,updated_at').order('created_at',{ascending:false}).limit(1000);
    if(body.sourceApp==='robisie'&&body.sourceId){checked(await db.from('rs_projects').select('id').eq('id',body.sourceId).eq('owner_id',userId).single());query=query.eq('payload->source->>app','robisie').eq('payload->source->>id',body.sourceId);if(body.stageId)query=query.eq('payload->source->>stageId',body.stageId);}
    if(q)query=query.or('number.ilike.%'+q+'%,ksef_number.ilike.%'+q+'%,payload->buyer->>name.ilike.%'+q+'%,payload->buyer->>nip.ilike.%'+q+'%');
    if(/^20\d{2}-(0[1-9]|1[0-2])$/.test(body.month||''))query=query.like('payload->>issueDate',body.month+'%');
@@ -369,7 +369,7 @@ Deno.serve(async req=>{
    if(!body.payload||typeof body.payload!=='object'||Array.isArray(body.payload))throw Error('Nieprawidłowe dane faktury.');
    const input={...body.payload,source:row.payload.source,documentType:row.payload.documentType||'standard',
     correction:row.payload.correction?{...row.payload.correction,mode:body.payload.correction?.mode,reason:body.payload.correction?.reason}:undefined};
-   const payload=normalize(await canonicalFinal(await canonicalFleet(row.id,await canonicalCorrection(input)),userId,row.id));
+   const payload=normalize(await canonicalFinal(await canonicalFleet(row.id,await canonicalCorrection(input),true),userId,row.id));
    const [month,year]=row.number.split('/').slice(-2);
    if(payload.issueDate.slice(0,7)!==year+'-'+month)throw Error('Data wystawienia musi pozostać w miesiącu nadanego numeru.');
    const saved=checked(await db.from('bill_invoices')
@@ -392,6 +392,11 @@ Deno.serve(async req=>{
    return json(checked(await db.from('bill_invoices').insert({id:body.id,creator_id:userId,payload:body.payload}).select().single()));
   }
   if(body.action==='delete-draft'){checked(await db.from('bill_invoices').delete().eq('id',body.id).eq('status','draft'));return json({ok:true});}
+  if(body.action==='delete-fleet-issued'){
+   if(body.confirmUndelivered!==true||!Number.isInteger(body.revision))throw Error('Potwierdź, że faktura nie została przekazana kontrahentowi.');
+   checked(await db.rpc('bill_delete_fleet_issued',{p_id:body.id,p_revision:body.revision}));
+   return json({ok:true});
+  }
   if(body.action==='check-ksef'){await authKsef(userId);return json({ok:true,message:'Połączenie z produkcyjnym KSeF działa. Uprawnienie do wysyłki zostanie również sprawdzone przez KSeF podczas wysyłania dokumentu.'});}
   if(body.action==='send'){
    let row=await invoice(body.id);
@@ -399,7 +404,7 @@ Deno.serve(async req=>{
    if(row.status!=='issued')return json(row);
    if(body.revision!=null&&body.revision!==row.revision)throw Error('Faktura została zmieniona. Odśwież dane i sprawdź ją przed wysłaniem.');
    if(row.payload.source?.app==='external'&&!row.payload.correction)throw Error('Zaimportowana faktura zachowuje oryginał. Z tego miejsca można wysłać wyłącznie jej korektę.');
-   const payload=normalize(await canonicalFinal(await canonicalFleet(row.id,await canonicalCorrection(storedPayload(row))),userId,row.id));
+   const payload=normalize(await canonicalFinal(await canonicalFleet(row.id,await canonicalCorrection(storedPayload(row)),true),userId,row.id));
    if(payload.issueDate!==today())throw Error('Dla wysyłki online ustaw dzisiejszą datę wystawienia.');
    if(payload.correction){const parent=await invoice(payload.correction.originalId);if(parent.payload.source?.app==='external'&&!parent.payload.correction&&!parent.ksef_number&&parent.payload.source.externalKsefStatus!=='outside')throw Error('Uzupełnij status KSeF faktury źródłowej: wpisz jej numer KSeF albo potwierdź wystawienie poza KSeF w szczegółach oryginału.');}
    const auth=await authKsef(userId);

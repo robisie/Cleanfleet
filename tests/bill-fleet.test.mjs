@@ -88,3 +88,21 @@ test('additional services become indented payable lines below their vehicle, wit
  try{const html=await documentHtml(row);assert.match(html,/<tr class="fleet-subline"><td>2\.<\/td><td>Usługa dodatkowa — Ozonowanie/);assert(html.includes('padding-left:9mm'));assert(html.indexOf('Pranie pojazdu — TEST001')<html.indexOf('Usługa dodatkowa — Ozonowanie'));assert(html.indexOf('Usługa dodatkowa — Usunięcie naklejek')<html.indexOf('Pranie pojazdu — TEST002'));}finally{globalThis.location=location;}
  for(const mutate of [p=>p.lines.splice(1,1),p=>p.lines.reverse(),p=>p.lines[1].price='99.99',p=>p.lines[1].name+=' — TEST001',p=>p.lines[1].qty='2']){const changed=structuredClone(p);mutate(changed);assert.throws(()=>F.guardFleetPayload(changed,a),/Każda pozycja/);}
 });
+
+test('issued fleet prices and details can be edited without changing the reserved wash mapping',()=>{
+ const a=attachment();a.options={layout:'vehicle-lines'};a.cf_invoice_id='settlement';
+ a.snapshot[0]={...a.snapshot[0],cost:180.10,wash_base_cost:150.10,additional_services:[{name:'Ozonowanie',price:30}]};
+ const lines=[
+  {name:'Czyszczenie — TEST001',unit:'szt.',qty:'1.5',price:'120.03'},
+  {name:'Usługa dodatkowa — Ozonowanie kabiny',unit:'szt.',qty:'1',price:'22.25'},
+  {name:'Czyszczenie — TEST002',unit:'szt.',qty:'1',price:'40.00'}
+ ];
+ const changed={...payload(),lines};
+ const normalized=C.normalize(F.guardFleetPayload(changed,a,{issued:true}));
+ assert.equal(C.invoiceAmount(normalized),24230);
+ assert.equal(normalized.source.fleetId,id);
+ assert.throws(()=>F.guardFleetPayload(changed,a),/Każda pozycja/);
+ assert.throws(()=>F.guardFleetPayload(changed,{...a,cf_invoice_id:null},{issued:true}),/Każda pozycja/);
+ assert.throws(()=>F.guardFleetPayload({...changed,lines:lines.slice().reverse()},a,{issued:true}),/kolejność/);
+ assert.throws(()=>F.guardFleetPayload({...changed,lines:lines.slice(0,2)},a,{issued:true}),/kolejność/);
+});

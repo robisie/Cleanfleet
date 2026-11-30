@@ -40,6 +40,27 @@ export function fleetOptions(input={}){return {layout:'vehicle-lines',includeUna
 export function fleetLineItems(snapshot){
  return snapshot.flatMap(row=>[{plate:row.plate,price:Number(row.wash_base_cost??row.cost),additional:false},...(row.additional_services||[]).map(item=>({name:'Usługa dodatkowa — '+item.name,price:Number(item.price),additional:true}))]);
 }
+export function fleetWashGroups(snapshot){
+ let start=0;
+ return snapshot.map(wash=>{
+  const count=1+(wash.additional_services||[]).length;
+  const group={id:wash.id,plate:wash.plate,start,count};
+  start+=count;
+  return group;
+ });
+}
+export function fleetWithoutWashes(attachment,ids){
+ if(!attachment?.cf_invoice_id||attachment.options?.layout!=='vehicle-lines'){
+  throw Error('Ta faktura nie zawiera osobnych pozycji prań z CleanFleet.');
+ }
+ const unique=new Set(ids);
+ if(unique.size!==ids.length||ids.some(id=>!attachment.snapshot.some(wash=>wash.id===id))){
+  throw Error('Wybór prań zmienił się. Otwórz ponownie edycję faktury.');
+ }
+ const snapshot=attachment.snapshot.filter(wash=>!unique.has(wash.id));
+ if(!snapshot.length)throw Error('Zostaw przynajmniej jedno pranie albo usuń całą fakturę.');
+ return {...attachment,snapshot};
+}
 export function guardFleetPayload(payload,attachment,{issued=false}={}){
  if(!attachment)return payload;
  if((payload.documentType||'standard')!=='standard')throw Error('Wybrane auta można rozliczyć tylko zwykłą fakturą.');

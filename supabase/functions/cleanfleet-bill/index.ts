@@ -1,4 +1,4 @@
-import {fleetParty,fleetOptions,guardFleetPayload,fleetView,fleetPaymentEvidence} from './fleet.js';
+import {fleetParty,fleetOptions,guardFleetPayload,fleetView,fleetPaymentEvidence,fleetWashGroups,fleetWithoutWashes} from './fleet.js';
 import {createArchiveService,acceptedBillMetadata} from './archive.js';
 import {gus,lookupWithFallback} from './gus.js';
 import {lookupCompany} from './registry.js';
@@ -254,6 +254,13 @@ Deno.serve(async req=>{
    const rows=checked(await db.from('bill_invoices').select('id,number,status,payload,created_at').eq('payload->source->>app','cleanfleet').eq('payload->source->>id',body.companyId).order('created_at',{ascending:false}).limit(100));
    return json(rows.filter((r:any)=>r.payload.source?.fleetId===r.id).map((r:any)=>({id:r.id,number:r.number,status:r.status,description:r.payload.source?.fleetLayout==='vehicle-lines'?String(r.payload.lines?.[0]?.name||'').replace(/ — [^—]+$/,''):r.payload.lines?.[0]?.name})));
   }
+  if(body.action==='fleet-edit-washes'){
+   const row=await invoice(body.id),a=await fleetAttachment(row.id);
+   if(row.revision!==body.revision)throw Error('Faktura zmieniła się na innym urządzeniu. Odśwież dane.');
+   if(row.status!=='issued'||row.send_attempt||row.ksef_session||row.ksef_reference||row.ksef_number||
+      !a?.cf_invoice_id||a.options?.layout!=='vehicle-lines')return json({groups:[]});
+   return json({groups:fleetWashGroups(a.snapshot)});
+  }
   if(body.action==='fleet-attachment'){
    const a=body.cfInvoiceId?checked(await db.from('bill_fleet_attachments').select('*').eq('cf_invoice_id',body.cfInvoiceId).maybeSingle()):await fleetAttachment(body.id);
    if(!a)return json(null);return json(fleetView(a,await invoice(a.invoice_id)));
@@ -369,9 +376,19 @@ Deno.serve(async req=>{
    if(!body.payload||typeof body.payload!=='object'||Array.isArray(body.payload))throw Error('Nieprawidłowe dane faktury.');
    const input={...body.payload,source:row.payload.source,documentType:row.payload.documentType||'standard',
     correction:row.payload.correction?{...row.payload.correction,mode:body.payload.correction?.mode,reason:body.payload.correction?.reason}:undefined};
-   const payload=normalize(await canonicalFinal(await canonicalFleet(row.id,await canonicalCorrection(input),true),userId,row.id));
+   const removed=body.removedWashIds??[];
+   if(!Array.isArray(removed)||removed.length>200||removed.some(id=>typeof id!=='string'))throw Error('Nieprawidłowy wybór prań do usunięcia.');
+   const corrected=await canonicalCorrection(input);
+   const fleet=removed.length
+    ? guardFleetPayload(corrected,fleetWithoutWashes(await fleetAttachment(row.id),removed),{issued:true})
+    : await canonicalFleet(row.id,corrected,true);
+   const payload=normalize(await canonicalFinal(fleet,userId,row.id));
    const [month,year]=row.number.split('/').slice(-2);
    if(payload.issueDate.slice(0,7)!==year+'-'+month)throw Error('Data wystawienia musi pozostać w miesiącu nadanego numeru.');
+   if(removed.length){
+    const saved=checked(await db.rpc('bill_remove_fleet_washes',{p_id:row.id,p_revision:row.revision,p_wash_ids:removed,p_payload:payload}));
+    return json(saved);
+   }
    const saved=checked(await db.from('bill_invoices')
     .update({payload,revision:row.revision+1,xml:null,ksef_message:null,send_attempt:null,updated_at:new Date().toISOString()})
     .eq('id',row.id).eq('status','issued').eq('revision',row.revision)

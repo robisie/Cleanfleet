@@ -137,3 +137,22 @@ test('a fleet correction can remove the last wash and produce a negative correct
  assert.equal((xml.match(/<FaWiersz>/g)||[]).length,1);
  assert.ok(!xml.includes('00000000-0000-4000-8000-000000000123'));
 });
+
+test('correction preserves both wash selections and bills only the difference',()=>{
+ const removed='00000000-0000-4000-8000-000000000123';
+ const added='00000000-0000-4000-8000-000000000456';
+ const root=C.normalize({...payload(),lines:[{name:'Pranie — TEST001',unit:'szt.',qty:'1',price:'250.00'}],
+  source:{app:'cleanfleet',id:'company',fleetId:id,fleetLayout:'vehicle-lines'}});
+ const correction=C.correctionSeed({id,number:'A1/10/2026',status:'accepted',ksef_number:'1234567890-20261001-000000000001-AA',payload:root});
+ correction.lines=[{name:'Pranie — TEST002',unit:'szt.',qty:'1',price:'280.00'},{name:'Usługa dodatkowa — Ozonowanie',unit:'szt.',qty:'1',price:'20.00'}];
+ correction.correction={...correction.correction,mode:'amount',reason:'Zmiana wykazu',fleetRemovedWashIds:[removed],fleetAddedWashIds:[added]};
+ const normalized=C.normalize(correction);
+ assert.deepEqual(normalized.correction.fleetAddedWashIds,[added]);
+ assert.deepEqual(normalized.correction.fleetRemovedWashIds,[removed]);
+ assert.equal(C.invoiceAmount(normalized),5000);
+ const xml=C.invoiceXml({number:'KA2/10/2026',status:'issued',payload:normalized});
+ assert.match(xml,/<P_15>50\.00<\/P_15>/);
+ assert.doesNotMatch(xml,new RegExp(added));
+ correction.correction.fleetAddedWashIds=[removed];
+ assert.throws(()=>C.normalize(correction),/powiązanie prań/);
+});

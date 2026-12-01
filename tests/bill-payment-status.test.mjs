@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {paymentStatus} from '../bill/payment-status.js';
+import {paymentStatus,invoicePaymentSummary} from '../bill/payment-status.js';
 import {hint,remember} from '../bill/cost-suggestions.js';
 
 test('invoice delivery never implies receipt; linked receipts and allocations count once',()=>{
@@ -20,4 +20,28 @@ test('KSeF suggestions stay scoped to account and seller and never include line 
  assert.deepEqual(hint(storage,'owner','1234567890'),{project:'investment',cleanfleet:{category:'Chemia',company_id:'company'}});
  assert.equal(hint(storage,'other','1234567890'),null);
  assert.equal(hint(storage,'owner','another'),null);
+});
+
+
+test('invoice summary separates currencies and uses the balance on partial invoices',()=>{
+ const make=(id,currency,total,extra={})=>({id,number:id,status:'accepted',payload:{currency,total},...extra});
+ const rows=[
+  make('paid','PLN',24150),
+  make('manual','EUR',1999),
+  make('partial','PLN',30200),
+  make('unconfirmed','EUR',3500),
+  make('draft','PLN',90000,{status:'draft',number:null}),
+  {number:'correction',status:'accepted',payload:{currency:'PLN',total:1000,correction:{}}},
+  make('zero','PLN',0)
+ ];
+ const statuses={
+  paid:{state:'paid',received:241.50,remaining:0},
+  manual:{state:'manual_paid',received:null,remaining:null},
+  partial:{state:'partial',received:100.02,remaining:201.98},
+  unconfirmed:{state:'unknown',received:0,remaining:0}
+ };
+ assert.deepEqual(invoicePaymentSummary(rows,p=>p.total,row=>statuses[row.id]),{
+  paid:{count:2,amounts:new Map([['PLN',24150],['EUR',1999]])},
+  unpaid:{count:2,amounts:new Map([['PLN',20198],['EUR',3500]])}
+ });
 });

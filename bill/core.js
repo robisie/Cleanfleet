@@ -60,7 +60,7 @@ export function normalize(input,{allowZero=false}={}){
  if(p.payment==='unspecified'&&p.source?.app!=='external')throw Error('Brak sposobu płatności można zachować wyłącznie z importowanej faktury.');
  if(p.bank&&!validBank(p.bank))throw Error('Podaj poprawny polski numer rachunku (26 cyfr, z prawidłową sumą kontrolną).');
  if(p.payment==='transfer'&&!p.bank)throw Error('Uzupełnij numer rachunku do przelewu.');
- if(!Array.isArray(input.lines)||!input.lines.length||input.lines.length>200)throw Error('Dodaj od 1 do 200 pozycji.');
+ if(!Array.isArray(input.lines)||(!input.lines.length&&!allowZero&&!input?.correction?.fleetRemovedWashIds?.length)||input.lines.length>200)throw Error('Dodaj od 1 do 200 pozycji.');
  if(decimal(p.globalDiscount)>10000)throw Error('Rabat zbiorczy może wynosić najwyżej 100%.');
  p.lines=input.lines.map(l=>{const name=text(l.name),unit=text(l.unit,30),qty=decimal(l.qty,3),price=decimal(l.price),vatRate=lineRate(l,p);if(!name||!unit||qty<=0)throw Error('Uzupełnij nazwę, jednostkę i dodatnią ilość każdej pozycji.');if(!VAT_RATES.some(([rate])=>rate===vatRate))throw Error('Wybierz obsługiwaną stawkę VAT dla każdej pozycji.');if(vatRate==='np II'&&!euBusiness(p.buyer))throw Error('NP dla usług UE wymaga firmy z innego kraju UE.');if(vatRate==='0 WDT'&&!euBusiness(p.buyer))throw Error('0% WDT wymaga nabywcy z VAT UE.');if(!Number.isSafeInteger(qty*price))throw Error('Wartość pozycji jest zbyt duża.');const discount=lineDiscount(l);if(Math.round(price*qty/1000)-discount<0)throw Error('Rabat nie może przekraczać wartości pozycji.');return {name,unit,qty:(qty/1000).toFixed(3).replace(/\.?0+$/,''),price:(price/100).toFixed(2),...(l.vatRate?{vatRate}:{}),...(l.discount!=null?{discount:(discount/100).toFixed(2)}:{})};});
  if(p.currency!=='PLN'&&p.lines.some(l=>['23','8','5'].includes(lineRate(l,p))))throw Error('VAT w walucie EUR wymaga kursu do wyliczenia podatku w PLN; wybierz PLN lub stawkę bez kwoty podatku.');
@@ -95,7 +95,11 @@ export function normalize(input,{allowZero=false}={}){
   if(c.mode==='data'&&['name','address','city'].every(k=>p.buyer[k]===before.buyer[k]))throw Error('Zmień nazwę lub adres nabywcy, aby wystawić korektę danych.');
   if(c.mode==='data'&&p.lines.some((l,i)=>lineRate(l,p)!==lineRate(before.lines[i],before)))throw Error('Korekta danych nabywcy nie może zmieniać VAT.');
   if(c.mode==='tax'&&(p.lines.every((l,i)=>lineRate(l,p)===lineRate(before.lines[i],before))||JSON.stringify(p.buyer)!==JSON.stringify(before.buyer)))throw Error('Korekta VAT wymaga zmiany stawki i zachowania danych nabywcy.');
-  p.correction={originalId:c.originalId,mode:c.mode,reason,references,before};
+  const removed=c.fleetRemovedWashIds??[];
+  if(!Array.isArray(removed)||removed.length>200||new Set(removed).size!==removed.length||
+     removed.some(id=>typeof id!=='string'||!/^[0-9a-f-]{36}$/i.test(id))||
+     (removed.length&&(c.mode!=='amount'||p.source?.fleetLayout!=='vehicle-lines')))throw Error('Nieprawidłowe powiązanie usuniętych prań.');
+  p.correction={originalId:c.originalId,mode:c.mode,reason,references,before,...(removed.length?{fleetRemovedWashIds:removed}:{})};
   if(invoiceAmount(p)>0&&p.dueDate<p.issueDate)throw Error('Termin dopłaty nie może poprzedzać wystawienia korekty.');
  }
  return p;

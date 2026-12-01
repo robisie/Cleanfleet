@@ -88,7 +88,50 @@ async function reminderContext(id:string,userId:string){
  return {row,amount,...recipient,...reminderText(row,amount,template),configured:Boolean(smtp)};
 }
 async function canonicalFleet(id:string,payload:any,issued=false){return guardFleetPayload(payload,await fleetAttachment(id),{issued});}
-async function canonicalCorrection(payload:any){if(!payload?.correction)return payload;const parent=await invoice(payload.correction.originalId),seed=correctionSeed(parent);return {...payload,source:seed.source,correction:{...seed.correction,mode:payload.correction.mode,reason:payload.correction.reason}};}
+function matchesFleetGroups(lines:any[],groups:any[]){
+ return Array.isArray(lines)&&lines.length===groups.reduce((sum,g)=>sum+g.count,0)&&groups.every(g=>
+  String(lines[g.start]?.name||'').trim().endsWith(' — '+g.plate)&&
+  lines.slice(g.start+1,g.start+g.count).every(l=>String(l.name||'').trim().startsWith('Usługa dodatkowa — ')));
+}
+async function correctionFleet(parent:any){
+ const source=parent.payload.source;
+ if(source?.app!=='cleanfleet'||source.fleetLayout!=='vehicle-lines'||!source.fleetId)return null;
+ const a=await fleetAttachment(source.fleetId);
+ if(!a?.cf_invoice_id||a.options?.layout!=='vehicle-lines')return null;
+ const released=new Set();
+ const seen=new Set();
+ let current=parent;
+ while(current.id!==a.invoice_id){
+  const correction=current.payload.correction;
+  if(seen.has(current.id)||!correction||current.payload.source?.fleetId!==a.invoice_id)return null;
+  seen.add(current.id);
+  for(const id of correction.fleetRemovedWashIds||[])released.add(id);
+  current=await invoice(correction.originalId);
+ }
+ const snapshot=a.snapshot.filter((w:any)=>!released.has(w.id));
+ return matchesFleetGroups(parent.payload.lines,fleetWashGroups(snapshot))?snapshot:null;
+}
+function retainedCorrectionGroups(snapshot:any[],removed:string[]){
+ const ids=new Set(removed);
+ if(ids.size!==removed.length||removed.some(id=>!snapshot.some(w=>w.id===id))){
+  throw Error('Wybór prań zmienił się. Otwórz ponownie korektę.');
+ }
+ return fleetWashGroups(snapshot.filter(w=>!ids.has(w.id)));
+}
+async function canonicalCorrection(payload:any){
+ if(!payload?.correction)return payload;
+ const c=payload.correction,parent=await invoice(c.originalId),seed=correctionSeed(parent);
+ const removed=c.fleetRemovedWashIds??[];
+ if(!Array.isArray(removed)||removed.length>200||removed.some(id=>typeof id!=='string'))throw Error('Nieprawidłowy wybór prań.');
+ if(removed.length){
+  const snapshot=await correctionFleet(parent);
+  if(!snapshot||c.mode!=='amount'||!matchesFleetGroups(payload.lines,retainedCorrectionGroups(snapshot,removed))){
+   throw Error('Pozycje korekty nie odpowiadają praniom. Użyj przycisku „Usuń pranie”.');
+  }
+ }
+ return {...payload,source:seed.source,correction:{...seed.correction,mode:c.mode,reason:c.reason,...(removed.length?{fleetRemovedWashIds:removed}:{})}};
+}
+
 async function canonicalFinal(payload:any,userId:string,currentId?:string){
  if(payload?.documentType!=='final')return payload;
  if(!Array.isArray(payload.advances)||!payload.advances.length||payload.advances.length>30)throw Error('Wybierz wcześniejsze faktury zaliczkowe.');
@@ -254,6 +297,15 @@ Deno.serve(async req=>{
    const rows=checked(await db.from('bill_invoices').select('id,number,status,payload,created_at').eq('payload->source->>app','cleanfleet').eq('payload->source->>id',body.companyId).order('created_at',{ascending:false}).limit(100));
    return json(rows.filter((r:any)=>r.payload.source?.fleetId===r.id).map((r:any)=>({id:r.id,number:r.number,status:r.status,description:r.payload.source?.fleetLayout==='vehicle-lines'?String(r.payload.lines?.[0]?.name||'').replace(/ — [^—]+$/,''):r.payload.lines?.[0]?.name})));
   }
+  if(body.action==='fleet-correction-washes'){
+   const row=await invoice(body.id),c=row.payload.correction;
+   if(row.revision!==body.revision)throw Error('Korekta zmieniła się na innym urządzeniu. Odśwież dane.');
+   if(row.status!=='draft'||!c)return json({groups:[]});
+   const snapshot=await correctionFleet(await invoice(c.originalId));
+   if(!snapshot)return json({groups:[]});
+   const groups=retainedCorrectionGroups(snapshot,c.fleetRemovedWashIds||[]);
+   return json({groups:matchesFleetGroups(row.payload.lines,groups)?groups:[]});
+  }
   if(body.action==='fleet-edit-washes'){
    const row=await invoice(body.id),a=await fleetAttachment(row.id);
    if(row.revision!==body.revision)throw Error('Faktura zmieniła się na innym urządzeniu. Odśwież dane.');
@@ -268,7 +320,8 @@ Deno.serve(async req=>{
   if(body.action==='issue-only'){
    let row=await invoice(body.id);if(row.status!=='draft')return json(row);
    const payload=normalize(await canonicalFinal(await canonicalFleet(row.id,await canonicalCorrection(row.payload)),userId,row.id));
-   row=checked(await db.rpc('bill_issue_prepared',{p_id:row.id,p_revision:body.revision,p_payload:payload}));
+   const issue=payload.correction?.fleetRemovedWashIds?.length?'bill_issue_fleet_correction':'bill_issue_prepared';
+   row=checked(await db.rpc(issue,{p_id:row.id,p_revision:body.revision,p_payload:payload}));
    return json(row);
   }
   if(body.action==='lookup-nip')return json(await lookupWithFallback(body.nip,await savedGusKey(),{mfLookup:lookupCompany}));

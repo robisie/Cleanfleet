@@ -122,3 +122,18 @@ test('removing a fleet wash uses its id and removes the entire group of lines',(
  assert.throws(()=>F.fleetWithoutWashes(a,['wash1','wash1']),/Wybór prań/);
  assert.throws(()=>F.fleetWithoutWashes(a,['other-invoice']),/Wybór prań/);
 });
+
+test('a fleet correction can remove the last wash and produce a negative correction without an after line',()=>{
+ const original=C.normalize({...payload(),lines:[{name:'Pranie — TEST001',unit:'szt.',qty:'1',price:'150.10'}],
+  source:{app:'cleanfleet',id:'company',fleetId:id,fleetLayout:'vehicle-lines'}});
+ const correction=C.correctionSeed({id,number:'A1/10/2026',status:'accepted',ksef_number:'1234567890-20261001-000000000001-AA',payload:original});
+ correction.lines=[];
+ correction.correction={...correction.correction,mode:'amount',reason:'Usunięcie prania',fleetRemovedWashIds:['00000000-0000-4000-8000-000000000123']};
+ const normalized=C.normalize(correction);
+ assert.equal(C.invoiceAmount(normalized),-15010);
+ assert.deepEqual(normalized.correction.fleetRemovedWashIds,correction.correction.fleetRemovedWashIds);
+ const xml=C.invoiceXml({number:'KA2/10/2026',status:'issued',payload:normalized});
+ assert.match(xml,/<P_15>-150\.10<\/P_15>/);
+ assert.equal((xml.match(/<FaWiersz>/g)||[]).length,1);
+ assert.ok(!xml.includes('00000000-0000-4000-8000-000000000123'));
+});

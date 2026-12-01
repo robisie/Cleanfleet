@@ -87,7 +87,10 @@ async function reminderContext(id:string,userId:string){
  const [template,smtp,recipient]=await Promise.all([savedReminderTemplate(userId),savedSmtp(userId),reminderRecipient(p.buyer||{})]);
  return {row,amount,...recipient,...reminderText(row,amount,template),configured:Boolean(smtp)};
 }
-async function canonicalFleet(id:string,payload:any,issued=false){return guardFleetPayload(payload,await fleetAttachment(id),{issued});}
+async function canonicalFleet(id:string,payload:any,issued=false){
+ const a=await fleetAttachment(id);
+ return payload.correction&&a?.options?.correctionAdditions?payload:guardFleetPayload(payload,a,{issued});
+}
 function matchesFleetGroups(lines:any[],groups:any[]){
  return Array.isArray(lines)&&lines.length===groups.reduce((sum,g)=>sum+g.count,0)&&groups.every(g=>
   String(lines[g.start]?.name||'').trim().endsWith(' — '+g.plate)&&
@@ -98,38 +101,59 @@ async function correctionFleet(parent:any){
  if(source?.app!=='cleanfleet'||source.fleetLayout!=='vehicle-lines'||!source.fleetId)return null;
  const a=await fleetAttachment(source.fleetId);
  if(!a?.cf_invoice_id||a.options?.layout!=='vehicle-lines')return null;
- const released=new Set();
- const seen=new Set();
+ const chain=[],seen=new Set();
  let current=parent;
  while(current.id!==a.invoice_id){
   const correction=current.payload.correction;
   if(seen.has(current.id)||!correction||current.payload.source?.fleetId!==a.invoice_id)return null;
   seen.add(current.id);
-  for(const id of correction.fleetRemovedWashIds||[])released.add(id);
+  chain.push(current);
   current=await invoice(correction.originalId);
  }
- const snapshot=a.snapshot.filter((w:any)=>!released.has(w.id));
- return matchesFleetGroups(parent.payload.lines,fleetWashGroups(snapshot))?snapshot:null;
-}
-function retainedCorrectionGroups(snapshot:any[],removed:string[]){
- const ids=new Set(removed);
- if(ids.size!==removed.length||removed.some(id=>!snapshot.some(w=>w.id===id))){
-  throw Error('Wybór prań zmienił się. Otwórz ponownie korektę.');
- }
- return fleetWashGroups(snapshot.filter(w=>!ids.has(w.id)));
-}
-async function canonicalCorrection(payload:any){
- if(!payload?.correction)return payload;
- const c=payload.correction,parent=await invoice(c.originalId),seed=correctionSeed(parent);
- const removed=c.fleetRemovedWashIds??[];
- if(!Array.isArray(removed)||removed.length>200||removed.some(id=>typeof id!=='string'))throw Error('Nieprawidłowy wybór prań.');
- if(removed.length){
-  const snapshot=await correctionFleet(parent);
-  if(!snapshot||c.mode!=='amount'||!matchesFleetGroups(payload.lines,retainedCorrectionGroups(snapshot,removed))){
-   throw Error('Pozycje korekty nie odpowiadają praniom. Użyj przycisku „Usuń pranie”.');
+ let snapshot=a.snapshot;
+ for(const row of chain.reverse()){
+  const c=row.payload.correction,removed=new Set(c.fleetRemovedWashIds||[]);
+  snapshot=snapshot.filter((wash:any)=>!removed.has(wash.id));
+  if(c.fleetAddedWashIds?.length){
+   const additions=await fleetAttachment(row.id);
+   if(!additions?.options?.correctionAdditions)return null;
+   snapshot=[...snapshot,...additions.snapshot];
   }
  }
- return {...payload,source:seed.source,correction:{...seed.correction,mode:c.mode,reason:c.reason,...(removed.length?{fleetRemovedWashIds:removed}:{})}};
+ return matchesFleetGroups(parent.payload.lines,fleetWashGroups(snapshot))?{root:a,snapshot}:null;
+}
+const washId=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+function correctionWashIds(c:any){
+ const removed=c.fleetRemovedWashIds??[],added=c.fleetAddedWashIds??[];
+ const valid=(ids:any)=>Array.isArray(ids)&&ids.length<=200&&new Set(ids).size===ids.length&&ids.every(id=>typeof id==='string'&&washId.test(id));
+ if(!valid(removed)||!valid(added)||added.some((id:string)=>removed.includes(id)))throw Error('Nieprawidłowy wybór prań.');
+ return {removed,added};
+}
+async function correctionGroups(fleet:any,c:any,issuedId?:string){
+ const {removed,added}=correctionWashIds(c);
+ if(removed.some((id:string)=>!fleet.snapshot.some((w:any)=>w.id===id))||
+   added.some((id:string)=>fleet.snapshot.some((w:any)=>w.id===id)))throw Error('Wybór prań zmienił się. Otwórz ponownie korektę.');
+ const kept=fleet.snapshot.filter((w:any)=>!removed.includes(w.id));
+ if(!added.length)return fleetWashGroups(kept);
+ const details=issuedId?
+  (await fleetAttachment(issuedId))?.snapshot||[]:
+  checked(await db.from('wash_records').select('id,plate,additional_services').eq('company_id',fleet.root.company_id).in('id',added));
+ const byId=new Map(details.map((w:any)=>[w.id,w]));
+ if(added.some((id:string)=>!byId.has(id)))throw Error('Nie znaleziono jednego z dopisanych prań.');
+ return fleetWashGroups([...kept,...added.map((id:string)=>byId.get(id))]);
+}
+async function canonicalCorrection(payload:any,issuedId?:string){
+ if(!payload?.correction)return payload;
+ const c=payload.correction,parent=await invoice(c.originalId),seed=correctionSeed(parent);
+ const {removed,added}=correctionWashIds(c);
+ if(removed.length||added.length){
+  const fleet=await correctionFleet(parent);
+  if(!fleet||c.mode!=='amount'||!matchesFleetGroups(payload.lines,await correctionGroups(fleet,c,issuedId))){
+   throw Error('Pozycje korekty nie odpowiadają praniom. Użyj wyboru prań z CleanFleet.');
+  }
+ }
+ return {...payload,source:seed.source,correction:{...seed.correction,mode:c.mode,reason:c.reason,
+  ...(removed.length?{fleetRemovedWashIds:removed}:{}),...(added.length?{fleetAddedWashIds:added}:{})}};
 }
 
 async function canonicalFinal(payload:any,userId:string,currentId?:string){
@@ -303,8 +327,20 @@ Deno.serve(async req=>{
    if(row.status!=='draft'||!c)return json({groups:[]});
    const snapshot=await correctionFleet(await invoice(c.originalId));
    if(!snapshot)return json({groups:[]});
-   const groups=retainedCorrectionGroups(snapshot,c.fleetRemovedWashIds||[]);
-   return json({groups:matchesFleetGroups(row.payload.lines,groups)?groups:[]});
+   const groups=await correctionGroups(snapshot,c);
+   const mapped=matchesFleetGroups(row.payload.lines,groups);
+   return json({groups:mapped?groups:[],canAdd:mapped});
+  }
+  if(body.action==='fleet-correction-search'){
+   const row=await invoice(body.id),c=row.payload.correction;
+   if(row.status!=='draft'||!c||row.revision!==body.revision)throw Error('Otwórz ponownie szkic korekty.');
+   const fleet=await correctionFleet(await invoice(c.originalId));
+   if(!fleet||!matchesFleetGroups(row.payload.lines,await correctionGroups(fleet,c)))throw Error('Brak powiązania pozycji z praniami CleanFleet.');
+   const plate=String(body.plate||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,20);
+   if(plate.length<3)throw Error('Wpisz co najmniej trzy znaki tablicy.');
+   return json(checked(await db.rpc('bill_search_fleet_correction_washes',{
+    p_root:fleet.root.invoice_id,p_currency:row.payload.currency,p_plate:plate
+   })));
   }
   if(body.action==='fleet-edit-washes'){
    const row=await invoice(body.id),a=await fleetAttachment(row.id);
@@ -320,7 +356,7 @@ Deno.serve(async req=>{
   if(body.action==='issue-only'){
    let row=await invoice(body.id);if(row.status!=='draft')return json(row);
    const payload=normalize(await canonicalFinal(await canonicalFleet(row.id,await canonicalCorrection(row.payload)),userId,row.id));
-   const issue=payload.correction?.fleetRemovedWashIds?.length?'bill_issue_fleet_correction':'bill_issue_prepared';
+   const issue=(payload.correction?.fleetRemovedWashIds?.length||payload.correction?.fleetAddedWashIds?.length)?'bill_issue_fleet_correction':'bill_issue_prepared';
    row=checked(await db.rpc(issue,{p_id:row.id,p_revision:body.revision,p_payload:payload}));
    return json(row);
   }
@@ -431,11 +467,15 @@ Deno.serve(async req=>{
     correction:row.payload.correction?{...row.payload.correction,mode:body.payload.correction?.mode,reason:body.payload.correction?.reason}:undefined};
    const removed=body.removedWashIds??[];
    if(!Array.isArray(removed)||removed.length>200||removed.some(id=>typeof id!=='string'))throw Error('Nieprawidłowy wybór prań do usunięcia.');
-   const corrected=await canonicalCorrection(input);
+   const corrected=await canonicalCorrection(input,row.id);
    const fleet=removed.length
     ? guardFleetPayload(corrected,fleetWithoutWashes(await fleetAttachment(row.id),removed),{issued:true})
     : await canonicalFleet(row.id,corrected,true);
    const payload=normalize(await canonicalFinal(fleet,userId,row.id));
+   if(row.payload.correction?.fleetAddedWashIds?.length&&(
+    JSON.stringify(payload.lines)!==JSON.stringify(normalize(storedPayload(row)).lines)||
+    String(payload.globalDiscount||'0')!==String(row.payload.globalDiscount||'0')
+   ))throw Error('Kwotę i pozycje wystawionej korekty z dopisanymi praniami zmień kolejną korektą.');
    const [month,year]=row.number.split('/').slice(-2);
    if(payload.issueDate.slice(0,7)!==year+'-'+month)throw Error('Data wystawienia musi pozostać w miesiącu nadanego numeru.');
    if(removed.length){
@@ -474,7 +514,7 @@ Deno.serve(async req=>{
    if(row.status!=='issued')return json(row);
    if(body.revision!=null&&body.revision!==row.revision)throw Error('Faktura została zmieniona. Odśwież dane i sprawdź ją przed wysłaniem.');
    if(row.payload.source?.app==='external'&&!row.payload.correction)throw Error('Zaimportowana faktura zachowuje oryginał. Z tego miejsca można wysłać wyłącznie jej korektę.');
-   const payload=normalize(await canonicalFinal(await canonicalFleet(row.id,await canonicalCorrection(storedPayload(row)),true),userId,row.id));
+   const payload=normalize(await canonicalFinal(await canonicalFleet(row.id,await canonicalCorrection(storedPayload(row),row.id),true),userId,row.id));
    if(payload.issueDate!==today())throw Error('Dla wysyłki online ustaw dzisiejszą datę wystawienia.');
    if(payload.correction){const parent=await invoice(payload.correction.originalId);if(parent.payload.source?.app==='external'&&!parent.payload.correction&&!parent.ksef_number&&parent.payload.source.externalKsefStatus!=='outside')throw Error('Uzupełnij status KSeF faktury źródłowej: wpisz jej numer KSeF albo potwierdź wystawienie poza KSeF w szczegółach oryginału.');}
    const auth=await authKsef(userId);

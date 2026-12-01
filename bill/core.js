@@ -95,11 +95,13 @@ export function normalize(input,{allowZero=false}={}){
   if(c.mode==='data'&&['name','address','city'].every(k=>p.buyer[k]===before.buyer[k]))throw Error('Zmień nazwę lub adres nabywcy, aby wystawić korektę danych.');
   if(c.mode==='data'&&p.lines.some((l,i)=>lineRate(l,p)!==lineRate(before.lines[i],before)))throw Error('Korekta danych nabywcy nie może zmieniać VAT.');
   if(c.mode==='tax'&&(p.lines.every((l,i)=>lineRate(l,p)===lineRate(before.lines[i],before))||JSON.stringify(p.buyer)!==JSON.stringify(before.buyer)))throw Error('Korekta VAT wymaga zmiany stawki i zachowania danych nabywcy.');
-  const removed=c.fleetRemovedWashIds??[];
-  if(!Array.isArray(removed)||removed.length>200||new Set(removed).size!==removed.length||
-     removed.some(id=>typeof id!=='string'||!/^[0-9a-f-]{36}$/i.test(id))||
-     (removed.length&&(c.mode!=='amount'||p.source?.fleetLayout!=='vehicle-lines')))throw Error('Nieprawidłowe powiązanie usuniętych prań.');
-  p.correction={originalId:c.originalId,mode:c.mode,reason,references,before,...(removed.length?{fleetRemovedWashIds:removed}:{})};
+  const removed=c.fleetRemovedWashIds??[],added=c.fleetAddedWashIds??[];
+  const validIds=ids=>Array.isArray(ids)&&ids.length<=200&&new Set(ids).size===ids.length&&
+    ids.every(id=>typeof id==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id));
+  if(!validIds(removed)||!validIds(added)||added.some(id=>removed.includes(id))||
+     ((removed.length||added.length)&&(c.mode!=='amount'||p.source?.fleetLayout!=='vehicle-lines')))throw Error('Nieprawidłowe powiązanie prań w korekcie.');
+  p.correction={originalId:c.originalId,mode:c.mode,reason,references,before,
+   ...(removed.length?{fleetRemovedWashIds:removed}:{}),...(added.length?{fleetAddedWashIds:added}:{})};
   if(invoiceAmount(p)>0&&p.dueDate<p.issueDate)throw Error('Termin dopłaty nie może poprzedzać wystawienia korekty.');
  }
  return p;

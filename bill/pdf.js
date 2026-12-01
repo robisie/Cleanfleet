@@ -1,4 +1,4 @@
-import * as C from './core.js?v=1.0.83';
+import * as C from './core.js?v=1.0.84';
 const e=C.esc;
 // A marginless print page suppresses browser-added URLs and dates.
 const printPageStyles=`

@@ -24,3 +24,29 @@ export function paymentStatus(invoice,source,mark=null){
  received=Math.max(0,Math.min(total,Math.max(received,Math.round(Number(upfront?.amount||0)*100))));
  return {state:total&&received>=total?'paid':received?'partial':'unpaid',received:received/100,remaining:(total-received)/100};
 }
+
+
+export function invoicePaymentSummary(rows,amountCents,statusFor){
+ const paid={count:0,amounts:new Map()},unpaid={count:0,amounts:new Map()};
+ for(const row of rows){
+  if(!row.number||row.status==='draft'||row.payload?.correction)continue;
+  const currency=row.payload?.currency;
+  if(!['PLN','EUR'].includes(currency))continue;
+  try{
+   const total=amountCents(row.payload);
+   if(!Number.isSafeInteger(total)||total<=0)continue;
+   const status=statusFor(row);
+   const settled=['paid','manual_paid'].includes(status.state);
+   const remaining=Math.round(Number(status.remaining)*100);
+   const amount=!settled&&status.state==='partial'&&Number.isFinite(remaining)
+    ? Math.max(0,Math.min(total,remaining))
+    : total;
+   const bucket=settled?paid:unpaid;
+   bucket.count++;
+   bucket.amounts.set(currency,(bucket.amounts.get(currency)||0)+amount);
+  }catch{
+   // Incomplete historical documents remain visible in the list.
+  }
+ }
+ return {paid,unpaid};
+}

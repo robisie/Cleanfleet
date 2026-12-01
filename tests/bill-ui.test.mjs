@@ -53,7 +53,11 @@ test('billing gates access, escapes contractor text, and shares monthly numberin
  m.namespace.testView('invoices',row);assert.match(node('#app').innerHTML,/invoice-overdue/);assert.match(node('#app').innerHTML,/Po terminie · termin płatności: 01.01.2000/);
  m.namespace.testView('invoices',row,[{invoice_id:row.id,manual_paid:true}]);assert.doesNotMatch(node('#app').innerHTML,/invoice-overdue/);
  m.namespace.testView('invoices',row,[{invoice_id:row.id,bank_cents:5000}]);assert.match(node('#app').innerHTML,/invoice-overdue/);assert.match(node('#app').innerHTML,/Zapłacona częściowo/);
+ assert.match(node('#app').innerHTML,/<small>Niezapłacone<\/small><strong>1<\/strong><div class="metric-amounts"><span>50,00\s*zł/);
+ assert.match(node('#app').innerHTML,/<small>Zapłacone<\/small><strong>0<\/strong>/);
  m.namespace.testView('invoices',row,[{invoice_id:row.id,bank_cents:10000}]);assert.doesNotMatch(node('#app').innerHTML,/invoice-overdue/);
+ assert.match(node('#app').innerHTML,/<small>Zapłacone<\/small><strong>1<\/strong><div class="metric-amounts"><span>100,00\s*zł/);
+ assert.match(node('#app').innerHTML,/<small>Niezapłacone<\/small><strong>0<\/strong>/);
  for(const dueDate of [C.today(),'2099-01-01','']){row.payload.dueDate=dueDate;m.namespace.testView('invoices',row);assert.doesNotMatch(node('#app').innerHTML,/invoice-overdue/);}
  row.payload.dueDate='2000-01-01';row.status='draft';m.namespace.testView('invoices',row);assert.doesNotMatch(node('#app').innerHTML,/invoice-overdue/);
  row.status='issued';row.payload.source={app:'cleanfleet',fleetId:row.id};

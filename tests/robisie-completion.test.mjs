@@ -148,3 +148,27 @@ test('guided settlement returns to current balances after allocating earlier mon
   assert.equal(db.payload.purchases[0].receiptPayments.a,1000);assert.match(ui.node('#dialog').innerHTML,/Rozlicz inwestycję/);assert.equal(db.payload.status,'przygotowanie');
  }finally{ui.close();}
 });
+
+test('zero settlement closes shortages and overpayments without fabricating receipts, and reopens after changes',()=>{
+ const p=fixture().payload;p.works=[{id:'w',qty:1,price:200,done:true}];p.receipts.push({id:'extra',kind:'work',amount:350});
+ const original=structuredClone(p),before=Completion.summary(p);assert.ok(before.due>0);assert.equal(before.refund,150);
+ const next=Completion.zeroSettlement(p,'2026-12-05'),s=Completion.summary(next);
+ assert.equal(s.due,0);assert.equal(s.refund,0);assert.equal(s.unallocated,0);assert.equal(s.open,false);assert.equal(s.zeroed,true);
+ assert.equal(C.totals(next).remaining,0);assert.equal(C.totals(next).workRemaining,0);assert.equal(C.totals(next).paid,350);
+ assert.deepEqual(next.receipts,original.receipts);assert.deepEqual(next.purchases,original.purchases);assert.deepEqual(p,original);
+ assert.equal(next.zeroSettlement.materialAdjustment,-3725.65);assert.equal(next.zeroSettlement.workAdjustment,150);
+ assert.deepEqual(Completion.zeroSettlement(next),next);assert.deepEqual(Completion.undoZeroSettlement(next),p);
+ assert.match(Completion.markup(next),/Cofnij rozliczenie na 0/);assert.match(Completion.markup(next),/nie jest wpłatą/);
+ next.receipts.push({id:'later',kind:'work',amount:1});assert.equal(Completion.summary(next).open,true);assert.equal(Completion.summary(next).stale,true);
+});
+
+test('zero settlement is saved in one revision and can be undone in completion view',async()=>{
+ const db=fixture();db.payload.status='zakonczona';const original=structuredClone(db.payload.receipts),ui=await open(db);
+ try{
+  await ui.click('completion-review');assert.match(ui.node('#dialog').innerHTML,/Rozlicz na 0/);
+  ui.accept(false);await ui.click('completion-zero');assert.equal(db.revision,1);
+  ui.accept(true);await ui.click('completion-zero');assert.equal(db.revision,2);assert.equal(Completion.summary(db.payload).open,false);
+  assert.deepEqual(db.payload.receipts,original);assert.match(ui.node('#dialog').innerHTML,/Cofnij rozliczenie na 0/);
+  await ui.click('completion-zero-undo');assert.equal(db.revision,3);assert.equal(Completion.summary(db.payload).open,true);assert.deepEqual(db.payload.receipts,original);
+ }finally{ui.close();}
+});

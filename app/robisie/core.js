@@ -1,4 +1,4 @@
-export const VERSION='1.0.125';
+export const VERSION='1.0.127';
 export const MODULES=[['overview','Panel inwestycji'],['ledger','Wspólne rozliczenie'],['data','Dane inwestycji'],['contract','Umowa'],['rooms','Pomieszczenia'],['offer','Oferta wstępna'],['works','Kalkulacja końcowa'],['payments','Etapy i płatności'],['journal','Dziennik prac'],['handover','Odbiór inwestycji'],['summary','Zestawienie prac'],['shopping','Do kupienia'],['purchases','Zakupy i materiały']];
 export const uid=()=>crypto.randomUUID();
 export const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Warsaw'}).format(new Date());
@@ -134,7 +134,21 @@ export function totals(p){
  const accepted=activeOffer(p);
  const agreed=accepted?acceptedAmount(accepted):offer.after,workCredit=round(p.workCredit);
  const paid=p.mixedSettlement?round(effectiveReceipts(p).reduce((s,x)=>s+number(x.amount),0)-materials.advances):round(effectiveReceipts(p).filter(x=>x.kind!=='materials').reduce((s,x)=>s+number(x.amount),0));
- return {offer,works,materials,agreed,paid,workCredit,remaining:round(p.mixedSettlement?works.done+materials.charged-paid-materials.advances-workCredit:p.calculationPrecision==='source'?((works.sourceAmountApplied?works.done:(p.works||[]).filter(l=>l.done).reduce((s,l)=>s+calculationValue(l),0)*(1-number(p.workDiscount??p.discount)/100))+(p.purchases||[]).reduce((s,x)=>s+purchasePayment(x).charged,0)-effectiveReceipts(p).reduce((s,x)=>s+number(x.amount),0)-workCredit):works.done+materials.charged-paid-materials.advances-workCredit),workRemaining:round(works.done-paid-workCredit),change:round(works.after-agreed)};
+ const result={offer,works,materials,agreed,paid,workCredit,remaining:round(p.mixedSettlement?works.done+materials.charged-paid-materials.advances-workCredit:p.calculationPrecision==='source'?((works.sourceAmountApplied?works.done:(p.works||[]).filter(l=>l.done).reduce((s,l)=>s+calculationValue(l),0)*(1-number(p.workDiscount??p.discount)/100))+(p.purchases||[]).reduce((s,x)=>s+purchasePayment(x).charged,0)-effectiveReceipts(p).reduce((s,x)=>s+number(x.amount),0)-workCredit):works.done+materials.charged-paid-materials.advances-workCredit),workRemaining:round(works.done-paid-workCredit),change:round(works.after-agreed)};
+ const closing=p.zeroSettlement?finalSettlement(p,result):null;
+ if(closing?.zeroed){result.remaining=0;result.workRemaining=0;result.zeroSettlement=closing.adjustment;}
+ return result;
+}
+// A closing adjustment is not a receipt. A subsequent financial change reopens the settlement.
+export function finalSettlement(p,t=totals(p)){
+ const cents=v=>Math.round(number(v)*100),items=p.purchases||[],pooled=p.mixedSettlement;
+ const materialCost=items.reduce((sum,item)=>sum+cents(Math.max(0,number(item.charge))),0),receivedTotal=cents(t.materials.advances+t.paid);
+ const materialReceived=pooled?Math.min(materialCost,receivedTotal):cents(t.materials.advances);
+ const workCost=cents(Math.max(0,p.works?.length?round(t.works.done-t.workCredit):t.agreed)),workReceived=pooled?receivedTotal-materialReceived:cents(t.paid);
+ const unallocated=pooled?0:items.reduce((sum,item)=>sum+cents(purchasePayment(item).remaining),0);
+ const basis=[materialCost,materialReceived,workCost,workReceived,unallocated,!!pooled];
+ const stored=p.zeroSettlement,zeroed=stored?.version===1&&Array.isArray(stored.basis)&&JSON.stringify(stored.basis)===JSON.stringify(basis);
+ return {materialCost,materialReceived,workCost,workReceived,unallocated,basis,zeroed,adjustment:zeroed?stored:null};
 }
 export function aggregate(lines){const map=new Map();for(const l of lines){if(l.included===false)continue;const key=serviceKey(l);const row=map.get(key)||{name:l.name,category:l.category,unit:l.unit,qty:0,value:0};row.qty+=number(l.qty);row.value=round(row.value+lineValue(l));map.set(key,row);}return [...map.values()].sort((a,b)=>a.category.localeCompare(b.category,'pl')||a.name.localeCompare(b.name,'pl'));}
 export function newProject(name,investor,date=today()){

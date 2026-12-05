@@ -58,7 +58,7 @@ export async function paymentEvidence(invoices){
  const issued=invoices.filter(r=>r?.status!=='draft'&&!r.payload?.correction);
  const validId=id=>typeof id==='string'&&/^[0-9a-f-]{36}$/i.test(id);
  const pages=(ids,load)=>Promise.all(Array.from({length:Math.ceil(ids.length/50)},(_,page)=>load(ids.slice(page*50,page*50+50)))).then(rows=>rows.flat());
- const projects=issued.filter(r=>r.payload?.source?.app==='robisie').map(r=>r.payload.source.id);
+ const projects=issued.map(r=>r.investment_link??r.payload?.source).filter(s=>s?.app==='robisie').map(s=>s.id);
  const fleet=[...new Set(issued.map(r=>r.payload?.source?.fleetId).filter(validId))];
  const numbers=[...new Set(issued.filter(r=>r.status==='accepted'&&r.payload?.currency==='PLN').map(r=>r.ksef_number)
   .filter(number=>typeof number==='string'&&/^\d{10}-\d{8}-[0-9a-f]{12}-[0-9a-f]{2}$/i.test(number)))];

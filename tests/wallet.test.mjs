@@ -78,3 +78,10 @@ test('employee card and popup exclude previous, future and undated wages, includ
  ]};const result=W.summary(d,s,P,today),groups=W.employeeBreakdown(result.done);
  assert.equal(result.employeeTotal,7000);assert(result.employeeKnown);assert.equal(groups.find(r=>r.name==='Tata').amount,4000);assert.equal(groups.find(r=>r.name==='Melania').amount,3000);assert(groups.flatMap(g=>g.rows).every(r=>r.date.startsWith('2026-10')));assert.equal(result.done.priorWorkerDue,3000);assert.equal(result.workerDue,7000);
 });
+
+test('assigned earning month moves completed project revenue to that period',()=>{
+ const p=project('closed','zakonczona');p.payload.handover={date:'2026-10-20'};
+ const d={projects:[p],earnings:[{id:'e',source_robisie_project_id:'closed',work_date:'2026-09-01',total_amount:1000,my_amount:700,employee_amount:300,employee_paid:false}]};
+ assert.equal(W.realized(d,state(),'2026-10-25').total,0);
+ assert.equal(W.realized(d,state(),'2026-09-25').total,70000);
+});

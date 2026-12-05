@@ -1,5 +1,5 @@
-import * as W from './wallet-core.js?v=10';
-import {breakdowns} from './wallet-details.js?v=2';
+import * as W from './wallet-core.js?v=11';
+import {breakdowns} from './wallet-details.js?v=3';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const amount=v=>v===null||v===undefined?'':String(v/100).replace('.',','),money=W.money;
 export async function readData(db,owner,asOf=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Warsaw'}).format(new Date())){async function rows(table,select,filter){let all=[];for(let offset=0;;offset+=500){let q=db.from(table).select(select).order('id').range(offset,offset+499);q=filter?filter(q):q;const r=await q;if(r.error)throw r.error;all.push(...(r.data||[]));if((r.data||[]).length<500)return all;}}

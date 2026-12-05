@@ -9,9 +9,9 @@ import * as PurchaseItems from './purchase-items.js?v=1.0.90';
 import * as BI from './invoices.js?v=1.0.125';
 import * as Auto from './autosave.js?v=1.0.80';
 import * as C from './core.js?v=1.0.127';
-import * as API from './api.js?v=1.0.128';
+import * as API from './api.js?v=1.0.129';
 import * as PDF from './pdf.js?v=1.0.127';
-const APP_VERSION='1.0.128';
+const APP_VERSION='1.0.129';
 const $=s=>document.querySelector(s), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let all=[],selected=null,view='dashboard',catalog=[],config=null,dirty=false,busy=false,lineFilter='',shopFilter=null,projectFilter='',projectSearch='',summarySort={key:'category',direction:1},summaryCategory='',mobileOpen=false,configBaseline=null;
 const openRoomGroups=new Set(),stageInvoiceCache=new Map(),stageInvoiceErrors=new Set(),projectEarningsCache=new Map(),projectEarningsHistoryCache=new Map();
@@ -30,7 +30,7 @@ function earningsSummaryView(){return earningsRows&&earningsModule?earningsModul
 async function loadEarningsSummary(){
  const generation=++earningsGeneration,owner=API.getSession?.()?.user?.id;earningsRows=null;earningsError='';render();
  const current=()=>generation===earningsGeneration&&view==='earnings-summary'&&API.getSession?.()?.user?.id===owner&&!!owner;
- try{const [module,data]=await Promise.all([import('./earnings-summary.js?v=1.0.81'),API.earningsSummaryData()]);if(!current())return;earningsModule=module;earningsRows=module.records(data.projects,data.earnings);render();}
+ try{const [module,data]=await Promise.all([import('./earnings-summary.js?v=1.0.129'),API.earningsSummaryData()]);if(!current())return;earningsModule=module;earningsRows=module.records(data.projects,data.earnings);render();}
  catch(error){if(current()){earningsError='Nie udało się wczytać podsumowania: '+error.message;render();}}
 }
 let stageInvoiceLoading=null,purchaseDialogLoading=false;
@@ -373,7 +373,7 @@ function earningsHistoryView(){
  const rows=history.map(entry=>`<tr><td>${date(entry.work_date)}</td><td class="num">${money(entry.my_amount)}</td><td>${esc(format.format(new Date(entry.reopened_at)))}</td></tr>`).join('');
  return card(`<h2>Historia zarobku</h2><p class="muted">Wpisy cofnięte po ponownym otwarciu inwestycji.</p>${table(['Data rozliczenia','Kwota zarobku','Data cofnięcia'],rows)}`);
 }
-function handoverView(){const d=p(),h=d.handover,closed=d.status==='zakonczona',entry=projectEarningsCache.get(selected.id);return workDaysSection()+card(`<div class="grid">${input('handover.date','Data odbioru',h.date,'date','data-handover="date"')}${input('handover.receiver','Odbiorca (jeśli inny niż inwestor)',h.receiver,'text','data-handover="receiver"')}</div><label class="inline-check"><input type="checkbox" data-handover="accepted" ${h.accepted?'checked':''}> Prace zaakceptowane przez inwestora</label><div style="margin-top:16px">${text('handover.notes','Uwagi do wykonanych prac',h.notes,'data-handover="notes"')}</div><p class="muted">Dokument ${esc(C.attachment(selected,'PZO'))} zawiera dane inwestycji, zakres wykonanych prac i miejsce na podpisy.</p>${closed?`<p><span class="tag zakonczona">Zakończona</span> <span class="tag ${Completion.summary(d).open?'odbior':'prace'}">${Completion.status(d)}</span></p><p class="muted">${entry?'Wpis w Moich zarobkach: '+money(entry.my_amount)+'.':'Inwestycja nie została jeszcze dodana do Moich zarobków.'}</p><div class="actions">${btn('completion-review','Zobacz rozliczenie')}${btn('reopen','Cofnij zakończenie inwestycji')}${entry?'<a class="button primary" href="/pack/?module=finances" target="_top">Zobacz w moich zarobkach</a>':btn('earnings-add','Dodaj do moich zarobków','primary')}</div>`:`<p class="muted">Przed zakończeniem sprawdzisz rozliczenie materiałów i robocizny. Po zakończeniu zapytamy o dodanie robocizny do zarobków.</p>${btn('finish','Zakończ','primary')}`}`)+earningsHistoryView();}
+function handoverView(){const d=p(),h=d.handover,closed=d.status==='zakonczona',entry=projectEarningsCache.get(selected.id);return workDaysSection()+card(`<div class="grid">${input('handover.date','Data odbioru',h.date,'date','data-handover="date"')}${input('handover.receiver','Odbiorca (jeśli inny niż inwestor)',h.receiver,'text','data-handover="receiver"')}</div><label class="inline-check"><input type="checkbox" data-handover="accepted" ${h.accepted?'checked':''}> Prace zaakceptowane przez inwestora</label><div style="margin-top:16px">${text('handover.notes','Uwagi do wykonanych prac',h.notes,'data-handover="notes"')}</div><p class="muted">Dokument ${esc(C.attachment(selected,'PZO'))} zawiera dane inwestycji, zakres wykonanych prac i miejsce na podpisy.</p>${closed?`<p><span class="tag zakonczona">Zakończona</span> <span class="tag ${Completion.summary(d).open?'odbior':'prace'}">${Completion.status(d)}</span></p><p class="muted">${entry?'Wpis w Moich zarobkach: '+money(entry.my_amount)+' · okres: '+esc(entry.work_date?.slice(0,7)||'—')+'.':'Inwestycja nie została jeszcze dodana do Moich zarobków.'}</p><div class="actions">${btn('completion-review','Zobacz rozliczenie')}${btn('reopen','Cofnij zakończenie inwestycji')}${entry?btn('earnings-period-edit','Zmień miesiąc zarobku')+'<a class="button primary" href="/pack/?module=finances" target="_top">Zobacz w moich zarobkach</a>':btn('earnings-add','Dodaj do moich zarobków','primary')}</div>`:`<p class="muted">Przed zakończeniem sprawdzisz rozliczenie materiałów i robocizny. Po zakończeniu zapytamy o dodanie robocizny do zarobków.</p>${btn('finish','Zakończ','primary')}`}`)+earningsHistoryView();}
 async function refreshCompletionData(){
  await flushChanges();const id=selected.id,revision=selected.revision;
  const [row,documents,earnings]=await Promise.all([API.project(id),API.stageInvoices(id),API.projectEarnings(id)]);
@@ -420,17 +420,33 @@ async function settlementDialog(){
  <section class="settlement-step"><h3>Jednym potwierdzeniem</h3><p>Jeżeli otrzymano całą brakującą kwotę, najpierw wykorzystamy zapisane pieniądze, a każdą nową wpłatę pokażemy osobno do potwierdzenia.</p>${btn('settlement-all','Uregulowano całość','primary',summary.due<=0&&summary.unallocated<=0?'disabled':'')}</section>
  <p class="notice">Po każdej operacji wrócisz tutaj z aktualnymi kwotami. Zakończenie inwestycji i dodanie do zarobków pozostają osobnymi krokami.</p>`,()=>{},null,'scroll-modal completion-modal','Zamknij rozliczenie');
 }
+function earningsPeriodFields(period){
+ const [year,month]=period.split('-'),months=Array.from({length:12},(_,i)=>[String(i+1).padStart(2,'0'),new Intl.DateTimeFormat('pl-PL',{month:'long',timeZone:'UTC'}).format(new Date(Date.UTC(2026,i,1)))]),years=Array.from({length:100},(_,i)=>String(2099-i));
+ const field=(name,label,options,value)=>`<div class="field"><label for="f-${name}">${label}</label><select id="f-${name}" name="${name}" required>${options.map(([v,l])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(l)}</option>`).join('')}</select></div>`;
+ return `<div class="grid">${field('earningsYear','Rok',years.map(y=>[y,y]),year)}${field('earningsMonth','Miesiąc',months,month)}</div>`;
+}
+function readEarningsPeriod(fd){const period=String(fd.get('earningsYear')||'')+'-'+String(fd.get('earningsMonth')||'');if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(period))throw Error('Wybierz miesiąc i rok zarobku.');return period;}
 async function earningsDialog(){
  await refreshCompletionData();if(p().status!=='zakonczona')throw Error('Najpierw zakończ inwestycję.');
  const existing=projectEarningsCache.get(selected.id);if(existing){toast('Ta inwestycja jest już w Moich zarobkach.');return;}
  const baseline=structuredClone(selected),summary=Completion.summary(p()),amount=summary.workCost,period=(p().handover.date||C.today()).slice(0,7);
- modal('Dodać robociznę do Moich zarobków?',`<p><strong>${esc(p().name)}</strong></p><p>Inwestycja zakończona. Data odbioru: ${date(p().handover.date)}</p><div class="grid">${input('earningsAmount','Kwota robocizny (zł)',amount.toFixed(2),'number','required min="0" step="0.01"')}${input('earningsMonth','Miesiąc i rok zarobku',period,'month','required')}</div><p class="muted">Proponowana kwota z rozliczenia końcowego: ${money(amount)}. Możesz ją zmienić. Materiały nie są doliczane. Nie zapisujemy wpłaty ani nie modyfikujemy faktur.</p>${summary.workBalance>0?'<p class="notice">Inwestor nie zapłacił jeszcze '+money(summary.workBalance)+' za robociznę. Dodanie zarobku nie zapisze wpłaty.</p>':''}`,async fd=>{
+ modal('Dodać robociznę do Moich zarobków?',`<p><strong>${esc(p().name)}</strong></p><p>Inwestycja zakończona. Data odbioru: ${date(p().handover.date)}</p><div class="grid"><div class="field"><label for="f-earningsAmount">Kwota robocizny (zł)</label><input id="f-earningsAmount" name="earningsAmount" type="text" inputmode="decimal" value="${esc(amount.toFixed(2))}" required autocomplete="off"></div></div>${earningsPeriodFields(period)}<p class="muted">Proponowana kwota z rozliczenia końcowego: ${money(amount)}. Możesz ją zmienić. Materiały nie są doliczane. Nie zapisujemy wpłaty ani nie modyfikujemy faktur.</p>${summary.workBalance>0?'<p class="notice">Inwestor nie zapłacił jeszcze '+money(summary.workBalance)+' za robociznę. Dodanie zarobku nie zapisze wpłaty.</p>':''}`,async fd=>{
   if(selected.id!==baseline.id||selected.revision!==baseline.revision)throw Error('Inwestycja zmieniła się. Otwórz dodawanie zarobku ponownie.');
-  const value=String(fd.get('earningsAmount')??'').trim(),chosen=String(fd.get('earningsMonth')??''),edited=Number(value.replace(',','.'));
-  if(!value||!Number.isFinite(edited)||edited<0)throw Error('Podaj prawidłową kwotę zarobku.');
-  if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(chosen))throw Error('Wybierz miesiąc i rok zarobku.');
+  const value=String(fd.get('earningsAmount')??'').trim(),chosen=readEarningsPeriod(fd),edited=Number(value.replace(',','.'));
+  if(!/^\d+(?:[.,]\d{1,2})?$/.test(value)||!Number.isFinite(edited)||edited<0)throw Error('Podaj prawidłową kwotę zarobku.');
   await writes.run(async()=>{const result=await API.addProjectEarnings(baseline,C.round(edited),chosen),entry=Array.isArray(result)?result[0]:result;projectEarningsCache.set(baseline.id,entry);});toast('Dodano inwestycję do Moich zarobków.');
  },null,'scroll-modal','Dodaj do moich zarobków',null,'Pomiń');
+}
+async function editEarningsPeriodDialog(){
+ await refreshCompletionData();const existing=projectEarningsCache.get(selected.id),baseline=structuredClone(selected);
+ if(p().status!=='zakonczona'||!existing?.id)throw Error('Nie znaleziono zapisanego zarobku.');
+ modal('Zmień miesiąc zarobku',`<p><strong>${esc(p().name)}</strong> · ${money(existing.my_amount)}</p><p>Obecny okres: ${esc(existing.work_date.slice(0,7))}</p>${earningsPeriodFields(existing.work_date.slice(0,7))}<p class="muted">Zmiana przeniesie istniejący wpis do wybranego miesiąca. Nie zmieni wartości robocizny ani daty odbioru.</p>`,async fd=>{
+  if(selected.id!==baseline.id||selected.revision!==baseline.revision)throw Error('Inwestycja zmieniła się. Otwórz edycję ponownie.');
+  const chosen=readEarningsPeriod(fd);
+  if(chosen===existing.work_date.slice(0,7))return;
+  await writes.run(async()=>{const entry=await API.moveProjectEarnings(baseline,existing,chosen);projectEarningsCache.set(baseline.id,entry);});
+  return 'Zmieniono miesiąc zarobku.';
+ },null,'scroll-modal','Zapisz miesiąc');
 }
 async function settleAllCompletionDialog(){
  await refreshCompletionData();const baseline=structuredClone(selected),documents=stageInvoiceCache.get(selected.id)||[],preview=Completion.settleAll(baseline.payload,documents);
@@ -748,6 +764,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
  }
  if(a==='finish'||a==='completion-review'||a==='completion-refresh'||a==='completion-return'){if(modalSubmitting)return;b.disabled=true;closeModal();await completionDialog();return;}
  if(a==='earnings-add'){b.disabled=true;await earningsDialog();return;}
+ if(a==='earnings-period-edit'){b.disabled=true;await editEarningsPeriodDialog();return;}
  if(a.startsWith('completion-')){
   const kind=b.dataset.kind||'work',invoiceId=$('#completion-invoice')?.value,action=a,remaining=Completion.summary(p())[kind==='materials'?'materialBalance':'workBalance'];
   b.disabled=true;await flushChanges({normalize:false});completionReturnId=selected.id;closeModal();

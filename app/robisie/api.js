@@ -116,6 +116,13 @@ export const deleteProject=project=>rpc('rs_delete_project',{p_id:project.id,p_r
 // Completion never writes earnings. Adding earnings is a separate, idempotent RPC.
 export const finishProject=project=>rpc('rs_finish_project',{p_id:project.id,p_revision:project.revision});
 export const addProjectEarnings=(project,amount,month)=>rpc('rs_add_project_earnings_for_month',{p_id:project.id,p_revision:project.revision,p_amount:amount,p_month:month+'-01'});
+export async function moveProjectEarnings(project,entry,month){
+ if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)||!entry?.id||!entry.work_date||!getSession()?.user?.id)throw Error('Nieprawidłowy miesiąc lub zapis zarobku.');
+ const filters=new URLSearchParams({id:'eq.'+entry.id,source_robisie_project_id:'eq.'+project.id,created_by:'eq.'+getSession().user.id,work_date:'eq.'+entry.work_date,select:'id,my_amount,work_date,source_robisie_project_id'});
+ const rows=await request('/rest/v1/cf_earnings?'+filters,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify({work_date:month+'-01'})});
+ if(!Array.isArray(rows)||rows.length!==1)throw Error('Zarobek zmienił się lub został usunięty. Odśwież inwestycję.');
+ return rows[0];
+}
 export const projectEarnings=id=>request('/rest/v1/cf_earnings?select=id,my_amount,work_date,source_robisie_project_id&source_robisie_project_id=eq.'+encodeURIComponent(id)).then(rows=>rows[0]||null);
 export const projectEarningsHistory=id=>request('/rest/v1/rs_reopened_earnings_history?select=work_date,my_amount,reopened_at&project_id=eq.'+encodeURIComponent(id)+'&order=reopened_at.desc,earning_id.asc');
 

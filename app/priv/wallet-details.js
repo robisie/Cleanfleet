@@ -1,4 +1,4 @@
-import {money,completedGroups,employeeBreakdown} from './wallet-core.js?v=10';
+import {money,completedGroups,employeeBreakdown} from './wallet-core.js?v=11';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const value=v=>v===null?'Do uzupełnienia':money(v);
 const line=(name,amount,hint='',total=false)=>`<div class="wallet-breakdown-line${total?' wallet-breakdown-total':''}"><span>${esc(name)}${hint?`<small>${esc(hint)}</small>`:''}</span><strong>${value(amount)}</strong></div>`;

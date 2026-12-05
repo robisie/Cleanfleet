@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
 const source=await fs.readFile(new URL('../app/robisie/api.js',import.meta.url),'utf8');
-async function api(fetch,session={access_token:'test',expires_at:9999999999,user:{id:'owner'}},timeout=false){const storage=new Map([['robisie-auth-session-v1',JSON.stringify(session)]]);const context=vm.createContext({fetch,AbortController,structuredClone,clearTimeout,setTimeout:timeout?(fn)=>setTimeout(fn,20):setTimeout,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}});const mod=new vm.SourceTextModule(source,{context});await mod.link(()=>{});await mod.evaluate();mod.namespace.restoreSession();return mod.namespace;}
+async function api(fetch,session={access_token:'test',expires_at:9999999999,user:{id:'owner'}},timeout=false){const storage=new Map([['robisie-auth-session-v1',JSON.stringify(session)]]);const context=vm.createContext({fetch,URLSearchParams,AbortController,structuredClone,clearTimeout,setTimeout:timeout?(fn)=>setTimeout(fn,20):setTimeout,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}});const mod=new vm.SourceTextModule(source,{context});await mod.link(()=>{});await mod.evaluate();mod.namespace.restoreSession();return mod.namespace;}
 const response=value=>({ok:true,text:async()=>JSON.stringify(value)});
 test('Towar uses Robisię session for inventory reads, returns and project allocation',async()=>{
  const calls=[],changed=[],savedProject={id:'p',revision:2,payload:{name:'Remont',purchases:[]}};
@@ -127,4 +127,10 @@ test('earnings request uses an explicit amount and month without changing the pr
  let url,args;const a=await api(async(u,o)=>{url=u;args=JSON.parse(o.body);return response({id:'earning'});});
  await a.addProjectEarnings({id:'p',revision:8},950.5,'2026-09');
  assert.ok(url.endsWith('/rs_add_project_earnings_for_month'));assert.deepEqual(args,{p_id:'p',p_revision:8,p_amount:950.5,p_month:'2026-09-01'});
+});
+
+test('moving a linked earning patches only work_date and checks the existing id, owner and old date',async()=>{
+ let url,options;const a=await api(async(u,o)=>{url=u;options=o;return response([{id:'e',my_amount:100,work_date:'2025-12-01'}]);});
+ const result=await a.moveProjectEarnings({id:'p'},{id:'e',work_date:'2026-09-01'},'2025-12');
+ const f=new URL(url).searchParams;assert.equal(f.get('id'),'eq.e');assert.equal(f.get('source_robisie_project_id'),'eq.p');assert.equal(f.get('created_by'),'eq.owner');assert.equal(f.get('work_date'),'eq.2026-09-01');assert.equal(options.method,'PATCH');assert.deepEqual(JSON.parse(options.body),{work_date:'2025-12-01'});assert.equal(result.my_amount,100);
 });

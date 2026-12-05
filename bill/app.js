@@ -2,7 +2,7 @@ import * as Finance from './financial-summary.js?v=1.0.86';
 import {invoiceGroups} from './invoice-groups.js?v=1.0.38';
 import * as KSEF from './ksef.js?v=1.0.65';
 import * as C from './core.js?v=1.0.84';
-import * as API from './api.js?v=1.0.71';
+import * as API from './api.js?v=1.0.87';
 import {preview,previewHtml} from './pdf.js?v=1.0.84';
 import * as Demand from './payment-demand.js?v=1.0.38';
 import {paymentStatus,invoicePaymentSummary} from './payment-status.js?v=1.0.85';
@@ -120,7 +120,7 @@ function paymentMarkup(row){
  const robisie=status.robisieReceived==null?'':` · Wpłata w ROBISIĘ: ${C.money(Math.round(status.robisieReceived*100),row.payload.currency)}`;
  const cleanfleet=status.legacyFleetPaid?' · Potwierdzono w CleanFleet':'';
  const bank=status.evidence==='bank'&&status.payments?.length?`<details class="bill-bank-payments"><summary>Wpłaty z wyciągu (${status.payments.length})</summary>${status.payments.map(p=>`<div>${e(p.date)} · ${e(C.money(p.amountCents,row.payload.currency))} · ${e(p.statement)}</div>`).join('')}</details>`:'';
- const source=row.payload?.source;
+ const source=investmentLink(row);
  const action=source?.app==='robisie'&&source.id&&!['paid'].includes(status.state)&&row.payload.currency==='PLN'?`<button type="button" data-action="record-payment" data-id="${e(row.id)}">Zapisz wpływ</button>`:'';
  const mark=(data.payments||[]).find(p=>p.invoice_id===row.id);
  const manual=status.evidence==='bank'?'':mark?.manual_paid?button('payment-mark','Cofnij oznaczenie','',`data-id="${e(row.id)}" data-paid="false"`):button('payment-mark','Zapłacona','',`data-id="${e(row.id)}" data-paid="true"`);
@@ -433,8 +433,8 @@ document.addEventListener('click',event=>{const b=event.target.closest('[data-ac
  }
  if(action==='payment-mark-confirm'){await work(async()=>{const id=b.dataset.id,saved=await API.call({action:'payment-mark',id,paid:true});closeModal();data.payments=(data.payments||[]).filter(p=>p.invoice_id!==saved.invoice_id).concat(saved);render();toast('Oznaczono jako zapłaconą.');if(!data.receipts?.some(r=>r.invoice_id===id&&['sent','sending','uncertain'].includes(r.state)))await openReceiptPreview(id);});return;}
  if(action==='record-payment'){
-  const row=data.invoices.find(r=>r.id===b.dataset.id),project=row?.payload?.source?.id;
-  if(row?.payload?.source?.app!=='robisie'||!project)throw Error('Ta faktura nie jest powiązana z inwestycją Robisię.');
+  const row=data.invoices.find(r=>r.id===b.dataset.id),source=investmentLink(row),project=source?.id;
+  if(source?.app!=='robisie'||!project)throw Error('Ta faktura nie jest powiązana z inwestycją Robisię.');
   const url=new URL('/app/robisie/?project='+encodeURIComponent(project)+'&invoice='+encodeURIComponent(row.id),location.href);
   if(window.parent!==window&&window.frameElement?.id==='pack-frame-app-bill')window.parent.postMessage({type:'robisie-pack-open-url',url:url.href},location.origin);
   else location.href=url.href;
@@ -507,7 +507,7 @@ document.addEventListener('click',event=>{const b=event.target.closest('[data-ac
  if(action==='fleet-pdf'){await work(()=>fleetPreview(view==='edit'?editor:selected));return;}
  if(action==='payment-demand'){await work(async()=>{
   const row=await API.call({action:'document',id:selected.id});if(!Demand.canDemand(row))throw Error('Wezwanie wymaga wystawionej faktury z dodatnią kwotą.');
-  const source=row.payload.source,project=source?.app==='robisie'?(await API.investmentPurchases(source.id)).payload:null,payment=paymentFor(row),remaining=payment.evidence==='bank'?Math.min(Demand.outstanding(row,project),Math.round(payment.remaining*100)):Demand.outstanding(row,project);
+  const source=investmentLink(row),project=source?.app==='robisie'?(await API.investmentPurchases(source.id)).payload:null,payment=paymentFor(row),remaining=payment.evidence==='bank'?Math.min(Demand.outstanding(row,project),Math.round(payment.remaining*100)):Demand.outstanding(row,project);
   if(['paid','manual_paid'].includes(paymentFor(row).state))throw Error('Faktura jest oznaczona jako zapłacona. Cofnij oznaczenie, jeśli chcesz wystawić wezwanie.');
   if(!remaining)throw Error('Ta faktura jest już rozliczona w całości.');selected=row;
   const next=new Date(C.today()+'T12:00:00Z');next.setUTCDate(next.getUTCDate()+7);const proposed=next.toISOString().slice(0,10),due=row.payload.dueDate,deadline=due>proposed?due:proposed;
@@ -548,7 +548,7 @@ document.addEventListener('click',event=>{const b=event.target.closest('[data-ac
  }catch(err){toast(err.message);const target=$('#page-error');if(target)target.textContent=err.message;}})();});
 document.addEventListener('submit',event=>{event.preventDefault();if(busy)return;const f=event.target,values=new FormData(f);void work(async()=>{
  if(f.id==='investment-link-form'){const [app,id]=String(values.get('link')||'').split(':');selected=await API.call({action:'investment-link',id:selected.id,revision:selected.revision,link:app?{app,id}:{}});closeModal();await refresh();render();toast('Zapisano powiązanie wewnętrzne.');return;}
- if(f.id==='demand-form'){const row=await API.call({action:'document',id:selected.id}),source=row.payload.source,project=source?.app==='robisie'?(await API.investmentPurchases(source.id)).payload:null,amount=C.decimal(values.get('demandAmount')),payment=paymentFor(row),remaining=payment.evidence==='bank'?Math.min(Demand.outstanding(row,project),Math.round(payment.remaining*100)):Demand.outstanding(row,project);if(['paid','manual_paid'].includes(payment.state)||amount>remaining)throw Error('Saldo faktury zmieniło się. Otwórz wezwanie ponownie.');const compensation=await demandCompensation?.read(row);const html=Demand.demandHtml(row,{amount,deadline:values.get('demandDeadline'),language:values.get('demandLanguage')||'pl',compensation});closeModal();await previewHtml(html);return;}
+ if(f.id==='demand-form'){const row=await API.call({action:'document',id:selected.id}),source=investmentLink(row),project=source?.app==='robisie'?(await API.investmentPurchases(source.id)).payload:null,amount=C.decimal(values.get('demandAmount')),payment=paymentFor(row),remaining=payment.evidence==='bank'?Math.min(Demand.outstanding(row,project),Math.round(payment.remaining*100)):Demand.outstanding(row,project);if(['paid','manual_paid'].includes(payment.state)||amount>remaining)throw Error('Saldo faktury zmieniło się. Otwórz wezwanie ponownie.');const compensation=await demandCompensation?.read(row);const html=Demand.demandHtml(row,{amount,deadline:values.get('demandDeadline'),language:values.get('demandLanguage')||'pl',compensation});closeModal();await previewHtml(html);return;}
  if(f.id==='login'){try{await API.login(values.get('email'),values.get('password'));await refresh();await openRequested();}catch(err){login(err.message);}return;}
  if(f.id==='sms-form'){smsConfig=await API.smsCall({action:'sms-save',key:values.get('smsKey')});f.reset();render();toast('Klucz SMS zapisany i sprawdzony.');return;}
  if(f.id==='sms-test-form'){const number=String(values.get('testNumber')||'');if(!window.confirm('Wysłać testową wiadomość SMS na '+number+'?'))return;const result=await API.smsCall({action:'sms-test',number,requestId:crypto.randomUUID()});toast('SMS przekazany operatorowi: '+result.status+'.');return;}

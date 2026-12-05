@@ -13,13 +13,13 @@ const day=(date:Date)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Warsaw'
 const hour=(date:Date)=>Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Warsaw',hour:'2-digit',hourCycle:'h23'}).format(date));
 
 async function outstanding(row:any,stage:number){
- const owner=row.creator_id,source=row.payload?.source||{};
+ const owner=row.creator_id,source=row.investment_link??row.payload?.source??{};
  const [evidence,direct,link,fleet,legacy]=await Promise.all([
   checked(db.from('bill_payment_evidence').select('manual_paid,bank_cents').eq('invoice_id',row.id).maybeSingle()),
   source.app==='robisie'&&source.id?checked(db.from('rs_projects').select('payload').eq('id',source.id).eq('owner_id',owner).maybeSingle()):null,
   row.status==='accepted'&&row.ksef_number&&row.payload.currency==='PLN'?checked(db.from('rs_ksef_links').select('project_id,document').eq('kind','sales').eq('owner_id',owner).eq('ksef_number',row.ksef_number).maybeSingle()):null,
   source.fleetId?fleetPaymentEvidence(db,[row.id]):[],
-  row.status==='accepted'&&source.app==='external'?fleetPaymentEvidence(db,[row.id],{legacy:true,userId:owner}):[]
+  row.status==='accepted'&&row.payload?.source?.app==='external'?fleetPaymentEvidence(db,[row.id],{legacy:true,userId:owner}):[]
  ]);
  let project=direct?.payload,settlementId=row.id;
  if(!project&&link&&(source.app!=='robisie'||source.id===link.project_id)){
@@ -52,7 +52,7 @@ Deno.serve(async req=>{
   let sent=0,examined=0,failures=0;
   for(const [due,stage] of [[today,0],[threeDaysAgo,3]] as [string,number][]){
    for(let offset=0;offset<10000;offset+=200){
-    const rows=await checked(db.from('bill_invoices').select('id,creator_id,number,status,ksef_number,payload').eq('payload->>dueDate',due).neq('status','draft').not('number','is',null).order('id').range(offset,offset+199));
+    const rows=await checked(db.from('bill_invoices').select('id,creator_id,number,status,ksef_number,payload,investment_link').eq('payload->>dueDate',due).neq('status','draft').not('number','is',null).order('id').range(offset,offset+199));
     for(const row of rows){
      examined++;
      if(row.payload?.correction)continue;

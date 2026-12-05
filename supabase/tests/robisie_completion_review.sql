@@ -23,7 +23,12 @@ begin
  if exists(select 1 from public.cf_earnings where source_robisie_project_id=p.id) then raise exception 'Reopen left earnings';end if;
  r:=public.rs_finish_project(r.id,r.revision);
  if exists(select 1 from public.cf_earnings where source_robisie_project_id=p.id) then raise exception 'Repeat finish auto-created earnings';end if;
- e:=public.rs_add_project_earnings(p.id,r.revision,100);
+ failed:=false;begin perform public.rs_add_project_earnings_for_month(p.id,r.revision,100,'2026-09-02');exception when others then failed:=true;end;
+ if not failed then raise exception 'Invalid month accepted';end if;
+ e:=public.rs_add_project_earnings_for_month(p.id,r.revision,987.65,'2026-09-01');
+ if e.work_date<>'2026-09-01'::date or e.my_amount<>987.65 or r.payload#>>'{handover,date}'<>'2026-10-22' then raise exception 'Edited earning month or amount not saved';end if;
+ e2:=public.rs_add_project_earnings_for_month(p.id,r.revision,999,'2026-08-01');
+ if e2.id<>e.id or e2.work_date<>e.work_date or e2.my_amount<>e.my_amount then raise exception 'Duplicate entry overwritten';end if;
  failed:=false;begin perform public.rs_finish_project_with_earnings(p.id,r.revision,999);exception when others then failed:=true;end;
  if not failed then raise exception 'Cached old client still active';end if;
  update public.rs_projects set payload=jsonb_set(payload,'{handover,accepted}','false'),revision=revision+1 where id=p.id returning * into r;

@@ -437,7 +437,7 @@ Deno.serve(async req=>{
   if(body.action==='search'){
    const q=String(body.q||'').replace(/[^\p{L}\p{N} /_.-]/gu,'').slice(0,100);
    let query=db.from('bill_invoices').select('id,number,payload,investment_link,revision,status,ksef_number,ksef_session,ksef_reference,ksef_message,send_attempt,created_at,updated_at').order('created_at',{ascending:false}).limit(1000);
-   if(body.sourceApp==='robisie'&&body.sourceId){checked(await db.from('rs_projects').select('id').eq('id',body.sourceId).eq('owner_id',userId).single());query=query.or('and(investment_link.is.null,payload->source->>app.eq.robisie,payload->source->>id.eq.'+body.sourceId+'),and(investment_link->>app.eq.robisie,investment_link->>id.eq.'+body.sourceId+')');if(body.stageId)query=query.eq('payload->source->>stageId',body.stageId);}
+   if(body.sourceApp==='robisie'&&body.sourceId){checked(await db.from('rs_projects').select('id').eq('id',body.sourceId).eq('owner_id',userId).single());if(body.stageId)query=query.eq('payload->source->>app','robisie').eq('payload->source->>id',body.sourceId).eq('payload->source->>stageId',body.stageId);else query=query.or('and(investment_link.is.null,payload->source->>app.eq.robisie,payload->source->>id.eq.'+body.sourceId+'),and(investment_link->>app.eq.robisie,investment_link->>id.eq.'+body.sourceId+')');}
    if(q)query=query.or('number.ilike.%'+q+'%,ksef_number.ilike.%'+q+'%,payload->buyer->>name.ilike.%'+q+'%,payload->buyer->>nip.ilike.%'+q+'%');
    if(/^20\d{2}-(0[1-9]|1[0-2])$/.test(body.month||''))query=query.like('payload->>issueDate',body.month+'%');
    if(['cleanfleet','robisie'].includes(body.brand))query=query.eq('payload->>brand',body.brand);

@@ -67,7 +67,7 @@ async function reminderContext(id:string,userId:string){
  const {reminderAmount,reminderText}=await import('./reminder.js');
  const row=await invoice(id);if(row.creator_id!==userId)throw Error('Nie znaleziono faktury.');
  await reconcileVault(userId);
- const p=row.payload,source=p.source||{};
+ const p=row.payload,source=row.investment_link??p.source??{};
  const [evidence,project,fleet,legacy]=await Promise.all([
   db.from('bill_payment_evidence').select('manual_paid,bank_cents').eq('invoice_id',row.id).maybeSingle(),
   source.app==='robisie'?db.from('rs_projects').select('payload').eq('id',source.id).eq('owner_id',userId).maybeSingle():Promise.resolve({data:null,error:null}),
@@ -391,7 +391,7 @@ Deno.serve(async req=>{
   if(body.action==='bootstrap'){
    await reconcileVault(userId);
    const [invoices,parties,settings,counters,config,projects,companies,billing,payments,receipts,reminderDecisions,reminderSends]=await Promise.all([
-    db.from('bill_invoices').select('id,number,payload,revision,status,ksef_number,ksef_session,ksef_reference,ksef_message,send_attempt,created_at,updated_at').order('created_at',{ascending:false}).limit(1000),
+    db.from('bill_invoices').select('id,number,payload,investment_link,revision,status,ksef_number,ksef_session,ksef_reference,ksef_message,send_attempt,created_at,updated_at').order('created_at',{ascending:false}).limit(1000),
     db.from('bill_parties').select('*').order('updated_at',{ascending:false}).limit(1000),db.from('bill_settings').select('payload').single(),db.from('bill_counters').select('*'),
     db.from('cf_ksef_credentials').select('nip').eq('user_id',userId).eq('environment','production').maybeSingle(),
     db.from('rs_projects').select('id,contract_number,name:payload->>name').eq('owner_id',userId).order('created_at',{ascending:false}).limit(250),
@@ -404,9 +404,23 @@ Deno.serve(async req=>{
    const page=body.page;
    if(!Number.isSafeInteger(page)||page<0||page>=100)throw Error('Nieprawidłowa strona historii korekt.');
    return json(checked(await db.from('bill_invoices')
-    .select('id,number,payload,revision,status,ksef_number,ksef_session,ksef_reference,ksef_message,send_attempt,created_at,updated_at')
+    .select('id,number,payload,investment_link,revision,status,ksef_number,ksef_session,ksef_reference,ksef_message,send_attempt,created_at,updated_at')
     .not('payload->correction','is',null)
     .order('created_at',{ascending:false}).range(page*1000,page*1000+999)));
+  }
+  if(body.action==='investment-link'){
+   const row=await invoice(body.id);
+   if(row.creator_id!==userId||!row.number||row.status==='draft')throw Error('Nie znaleziono wystawionej faktury.');
+   const link=body.link;
+   if(!link||typeof link!=='object'||Array.isArray(link)||Object.keys(link).some(k=>!['app','id'].includes(k)))throw Error('Nieprawidłowe powiązanie.');
+   if(Object.keys(link).length){
+    if(!['robisie','cleanfleet','billing'].includes(link.app)||typeof link.id!=='string'||! /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(link.id))throw Error('Nieprawidłowe powiązanie.');
+    let target=db.from(link.app==='robisie'?'rs_projects':link.app==='billing'?'billing_companies':'companies').select('id').eq('id',link.id);
+    if(link.app==='robisie')target=target.eq('owner_id',userId);
+    checked(await target.single());
+   }
+   const saved=checked(await db.rpc('bill_set_investment_link',{p_invoice:row.id,p_owner:userId,p_revision:body.revision,p_link:link}));
+   return json(saved);
   }
   if(body.action==='source'){
    let buyer:any={},description='',source={app:body.app,id:body.id},currency='PLN';
@@ -422,8 +436,8 @@ Deno.serve(async req=>{
   }
   if(body.action==='search'){
    const q=String(body.q||'').replace(/[^\p{L}\p{N} /_.-]/gu,'').slice(0,100);
-   let query=db.from('bill_invoices').select('id,number,payload,revision,status,ksef_number,ksef_session,ksef_reference,ksef_message,send_attempt,created_at,updated_at').order('created_at',{ascending:false}).limit(1000);
-   if(body.sourceApp==='robisie'&&body.sourceId){checked(await db.from('rs_projects').select('id').eq('id',body.sourceId).eq('owner_id',userId).single());query=query.eq('payload->source->>app','robisie').eq('payload->source->>id',body.sourceId);if(body.stageId)query=query.eq('payload->source->>stageId',body.stageId);}
+   let query=db.from('bill_invoices').select('id,number,payload,investment_link,revision,status,ksef_number,ksef_session,ksef_reference,ksef_message,send_attempt,created_at,updated_at').order('created_at',{ascending:false}).limit(1000);
+   if(body.sourceApp==='robisie'&&body.sourceId){checked(await db.from('rs_projects').select('id').eq('id',body.sourceId).eq('owner_id',userId).single());query=query.or('and(investment_link.is.null,payload->source->>app.eq.robisie,payload->source->>id.eq.'+body.sourceId+'),and(investment_link->>app.eq.robisie,investment_link->>id.eq.'+body.sourceId+')');if(body.stageId)query=query.eq('payload->source->>stageId',body.stageId);}
    if(q)query=query.or('number.ilike.%'+q+'%,ksef_number.ilike.%'+q+'%,payload->buyer->>name.ilike.%'+q+'%,payload->buyer->>nip.ilike.%'+q+'%');
    if(/^20\d{2}-(0[1-9]|1[0-2])$/.test(body.month||''))query=query.like('payload->>issueDate',body.month+'%');
    if(['cleanfleet','robisie'].includes(body.brand))query=query.eq('payload->>brand',body.brand);

@@ -115,7 +115,7 @@ export const deleteProject=project=>rpc('rs_delete_project',{p_id:project.id,p_r
 
 // Completion never writes earnings. Adding earnings is a separate, idempotent RPC.
 export const finishProject=project=>rpc('rs_finish_project',{p_id:project.id,p_revision:project.revision});
-export const addProjectEarnings=(project,amount)=>rpc('rs_add_project_earnings',{p_id:project.id,p_revision:project.revision,p_amount:amount});
+export const addProjectEarnings=(project,amount,month)=>rpc('rs_add_project_earnings_for_month',{p_id:project.id,p_revision:project.revision,p_amount:amount,p_month:month+'-01'});
 export const projectEarnings=id=>request('/rest/v1/cf_earnings?select=id,my_amount,work_date,source_robisie_project_id&source_robisie_project_id=eq.'+encodeURIComponent(id)).then(rows=>rows[0]||null);
 export const projectEarningsHistory=id=>request('/rest/v1/rs_reopened_earnings_history?select=work_date,my_amount,reopened_at&project_id=eq.'+encodeURIComponent(id)+'&order=reopened_at.desc,earning_id.asc');
 

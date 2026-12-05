@@ -122,3 +122,9 @@ test('project list never presents a partial result as complete after a failed la
 test('project list discards a pending response after logout',async()=>{
  let release;const a=await api(async()=>{await new Promise(r=>release=r);return response([]);});const pending=a.projects();a.logout();release();await assert.rejects(pending,/Sesja zmieniła/);
 });
+
+test('earnings request uses an explicit amount and month without changing the project date',async()=>{
+ let url,args;const a=await api(async(u,o)=>{url=u;args=JSON.parse(o.body);return response({id:'earning'});});
+ await a.addProjectEarnings({id:'p',revision:8},950.5,'2026-09');
+ assert.ok(url.endsWith('/rs_add_project_earnings_for_month'));assert.deepEqual(args,{p_id:'p',p_revision:8,p_amount:950.5,p_month:'2026-09-01'});
+});

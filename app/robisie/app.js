@@ -433,8 +433,7 @@ async function earningsDialog(){
  modal('Dodać robociznę do Moich zarobków?',`<p><strong>${esc(p().name)}</strong></p><p>Inwestycja zakończona. Data odbioru: ${date(p().handover.date)}</p><div class="grid"><div class="field"><label for="f-earningsAmount">Kwota robocizny (zł)</label><input id="f-earningsAmount" name="earningsAmount" type="text" inputmode="decimal" value="${esc(amount.toFixed(2))}" required autocomplete="off"></div></div>${earningsPeriodFields(period)}<p class="muted">Proponowana kwota z rozliczenia końcowego: ${money(amount)}. Możesz ją zmienić. Materiały nie są doliczane. Nie zapisujemy wpłaty ani nie modyfikujemy faktur.</p>${summary.workBalance>0?'<p class="notice">Inwestor nie zapłacił jeszcze '+money(summary.workBalance)+' za robociznę. Dodanie zarobku nie zapisze wpłaty.</p>':''}`,async fd=>{
   if(selected.id!==baseline.id||selected.revision!==baseline.revision)throw Error('Inwestycja zmieniła się. Otwórz dodawanie zarobku ponownie.');
   const value=String(fd.get('earningsAmount')??'').trim(),chosen=readEarningsPeriod(fd),edited=Number(value.replace(',','.'));
-  if(!value||!Number.isFinite(edited)||edited<0)throw Error('Podaj prawidłową kwotę zarobku.');
-  if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(chosen))throw Error('Wybierz miesiąc i rok zarobku.');
+  if(!/^\d+(?:[.,]\d{1,2})?$/.test(value)||!Number.isFinite(edited)||edited<0)throw Error('Podaj prawidłową kwotę zarobku.');
   await writes.run(async()=>{const result=await API.addProjectEarnings(baseline,C.round(edited),chosen),entry=Array.isArray(result)?result[0]:result;projectEarningsCache.set(baseline.id,entry);});toast('Dodano inwestycję do Moich zarobków.');
  },null,'scroll-modal','Dodaj do moich zarobków',null,'Pomiń');
 }

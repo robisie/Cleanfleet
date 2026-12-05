@@ -1,6 +1,6 @@
 import {openReceiptImport} from '../../bill/receipt-import.js?v=1.0.52';
 import * as Shopping from './shopping.js?v=1.0.114';
-import * as Completion from './completion.js?v=1.0.125';
+import * as Completion from './completion.js?v=1.0.127';
 import * as PurchaseSettlement from './purchase-settlement.js?v=1.0.125';
 import * as PurchaseSettlementForm from './purchase-settlement-form.js?v=1.0.125';
 import * as PurchasePayments from './purchase-payments.js?v=1.0.125';
@@ -8,10 +8,10 @@ import * as PurchasePaymentForm from './purchase-payment-form.js?v=1.0.125';
 import * as PurchaseItems from './purchase-items.js?v=1.0.90';
 import * as BI from './invoices.js?v=1.0.125';
 import * as Auto from './autosave.js?v=1.0.80';
-import * as C from './core.js?v=1.0.125';
+import * as C from './core.js?v=1.0.127';
 import * as API from './api.js?v=1.0.120';
-import * as PDF from './pdf.js?v=1.0.125';
-const APP_VERSION='1.0.125';
+import * as PDF from './pdf.js?v=1.0.127';
+const APP_VERSION='1.0.127';
 const $=s=>document.querySelector(s), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let all=[],selected=null,view='dashboard',catalog=[],config=null,dirty=false,busy=false,lineFilter='',shopFilter=null,projectFilter='',projectSearch='',summarySort={key:'category',direction:1},summaryCategory='',mobileOpen=false,configBaseline=null;
 const openRoomGroups=new Set(),stageInvoiceCache=new Map(),stageInvoiceErrors=new Set(),projectEarningsCache=new Map(),projectEarningsHistoryCache=new Map();
@@ -138,11 +138,11 @@ function stagePaid(data,id){return C.effectiveReceipts(data).filter(r=>r.kind===
 function alerts(s){const data=s.payload,t=C.totals(data),list=[];if(data.status==='zakonczona')return list;
  if(data.changes?.some(x=>!x.accepted))list.push('Zmiany zakresu oczekują na akceptację.');
  if(data.stages.some(x=>x.due&&x.due<C.today()&&stagePaid(data,x.id)+.01<t.agreed*C.number(x.percent)/100))list.push('Termin płatności etapu upłynął.');
- if(data.purchases.some(x=>C.purchasePayment(x).remaining>0))list.push('Zakupy wymagają przypisania wpłat.');if(data.status==='odbior')list.push('Inwestycja czeka na odbiór.');return list;}
+ if(!C.finalSettlement(data).zeroed&&data.purchases.some(x=>C.purchasePayment(x).remaining>0))list.push('Zakupy wymagają przypisania wpłat.');if(data.status==='odbior')list.push('Inwestycja czeka na odbiór.');return list;}
 function importNotes(){const source=p().sourceImport;if(!source)return '';return card(`<details class="import-history"><summary>Historia z ${source.format==='PDF'?'PDF':'Numbers'}</summary><div class="import-history-body"><p>${esc(source.fileName)}</p>${source.sheetNumbers?.length?`<p class="muted">Arkusze: ${esc(source.sheetNumbers.join(', '))}</p>`:''}${source.notes.map(note=>`<p>${esc(note)}</p>`).join('')}</div></details>`);}
 function overviewTasks(data,t){
  const tasks=[],unsettled=(data.purchases||[]).filter(x=>C.purchasePayment(x).remaining>.005),missing=(data.purchases||[]).filter(C.purchaseNeedsInvoice);
- if(unsettled.length)tasks.push({title:'Zakupy do rozliczenia: '+unsettled.length,detail:'Pozostało przypisać wpłaty: '+money(unsettled.reduce((sum,x)=>sum+C.purchasePayment(x).remaining,0)),action:'purchases-settle',label:'Rozlicz zakupy'});
+ if(unsettled.length&&!C.finalSettlement(data).zeroed)tasks.push({title:'Zakupy do rozliczenia: '+unsettled.length,detail:'Pozostało przypisać wpłaty: '+money(unsettled.reduce((sum,x)=>sum+C.purchasePayment(x).remaining,0)),action:'purchases-settle',label:'Rozlicz zakupy'});
  for(const item of missing.slice(0,3))tasks.push({title:'Zakup wymaga faktury',detail:(item.shop||'Bez sklepu')+' · '+money(item.amount)+' · '+(item.description||'Zakup'),action:'purchase-edit',id:item.id,label:'Uzupełnij dokument'});
  if(missing.length>3)tasks.push({title:'Pozostałe zakupy bez faktury: '+(missing.length-3),detail:'Sprawdź dokumenty przy pozostałych kosztach.',action:'nav',view:'purchases',label:'Sprawdź zakupy'});
  const changes=(data.changes||[]).filter(x=>!x.accepted);
@@ -331,7 +331,7 @@ async function removeReceipt(id){
  if(!confirm(`Usunąć wpłatę ${money(receipt.amount)} z dnia ${date(receipt.date)}? Saldo inwestycji zostanie przeliczone.`))return;
  const next=changeReceipt(id,null);if(!next)return;selected.payload=next;markDirty();await flushChanges({normalize:false});render();
 }
-function paymentsView(){const d=p(),t=C.totals(d),percent=d.stages.reduce((s,x)=>s+C.number(x.percent),0);return `<div class="toolbar settlement-toolbar"><h2>Rozliczenie inwestycji</h2>${btn('settlement-open','Rozlicz inwestycję','primary')}</div><div class="metrics">${metric(d.mixedSettlement?'Ze wspólnej puli na prace':'Wpłaty za prace',money(t.paid))}${metric('Wartość całego zlecenia',money(t.works.after))}${metric(t.workRemaining<0?'Zaliczka na dalsze prace':'Pozostało za wykonane prace',money(Math.abs(t.workRemaining)))}${metric('Rozliczenie z materiałami',money(t.remaining),'gold')}</div>${t.workCredit?card(`<h2>Uzgodniona obniżka rozliczenia</h2><p><strong>${money(t.workCredit)}</strong> — ${esc(d.workCreditNote||'Obniżka za prace')}</p><p class="muted">Obniżka zmniejsza kwotę pozostałą do rozliczenia. Nie jest wpłatą i nie zwiększa zarobków.</p>`):''}${!d.mixedSettlement&&percent!==100?'<div class="notice">Suma procentów etapów wynosi '+C.quantity(percent)+'%. Ustaw łącznie 100%.</div>':''}${card(`<div class="toolbar"><h2>Etapy</h2>${btn('stage-add','Dodaj etap')}</div>${table(['Etap','Udział','Planowana kwota','Wpłaty','Termin','Faktura',''],d.stages.map(s=>`<tr><td><strong>${esc(s.name)}</strong><p class="muted" style="margin:4px 0">${esc(s.description)}</p></td><td>${C.quantity(s.percent)}%</td><td class="num">${money(t.agreed*s.percent/100)}</td><td class="num">${money(stagePaid(d,s.id))}</td><td>${date(s.due)}</td><td>${stageInvoiceCell(s)}</td><td>${btn('stage-edit','Edytuj','',`data-id="${s.id}"`)}</td></tr>`).join('')+`<tr><td><strong>Rozlicz w całości</strong></td><td>100%</td><td class="num">${money(C.finalWorkAmount(d))}</td><td class="num">${money(t.paid)}</td><td>—</td><td><a class="button" href="/bill/?new=1&brand=robisie&source=${encodeURIComponent(selected.id)}" target="_blank" rel="noopener">Wystaw fakturę</a></td><td>${btn('settle-all','Rozlicz w całości')}</td></tr>`)}<p class="muted" style="margin-top:14px">Etapy są liczone od zaakceptowanej oferty. Zmiana zakresu prac do rozliczenia końcowego: ${money(t.change)}.</p>`)}${invoiceList()}${card(`<div class="toolbar"><h2>Wpłaty inwestora</h2>${btn('receipt-add','Dodaj wpłatę','primary')}</div>${table(['Data','Rodzaj','Etap','Kwota','Opis',''],C.receiptRows(d).map(r=>`<tr><td>${date(r.date)}</td><td>${esc(r.kindLabel)}</td><td>${esc(r.stageLabel)}</td><td class="num">${money(r.amount)}</td><td>${esc(r.note)}</td><td>${receiptActions(r)}</td></tr>`).join(''))}`)}`;}
+function paymentsView(){const d=p(),t=C.totals(d),percent=d.stages.reduce((s,x)=>s+C.number(x.percent),0);return `<div class="toolbar settlement-toolbar"><h2>Rozliczenie inwestycji</h2>${btn('settlement-open','Rozlicz inwestycję','primary')}</div><div class="metrics">${metric(d.mixedSettlement?'Ze wspólnej puli na prace':'Wpłaty za prace',money(t.paid))}${metric('Wartość całego zlecenia',money(t.works.after))}${metric(t.workRemaining<0?'Zaliczka na dalsze prace':'Pozostało za wykonane prace',money(Math.abs(t.workRemaining)))}${metric('Rozliczenie z materiałami',money(t.remaining),'gold')}</div>${t.zeroSettlement?card(`<h2>Rozliczono na 0</h2><p>Materiały: ${money(t.zeroSettlement.materialAdjustment)} · Robocizna: ${money(t.zeroSettlement.workAdjustment)}</p><p class="muted">Korekta wewnętrzna, nie zmienia wpłat ani faktur.</p>${btn('completion-review','Rozliczenie końcowe')}`):''}${t.workCredit?card(`<h2>Uzgodniona obniżka rozliczenia</h2><p><strong>${money(t.workCredit)}</strong> — ${esc(d.workCreditNote||'Obniżka za prace')}</p><p class="muted">Obniżka zmniejsza kwotę pozostałą do rozliczenia. Nie jest wpłatą i nie zwiększa zarobków.</p>`):''}${!d.mixedSettlement&&percent!==100?'<div class="notice">Suma procentów etapów wynosi '+C.quantity(percent)+'%. Ustaw łącznie 100%.</div>':''}${card(`<div class="toolbar"><h2>Etapy</h2>${btn('stage-add','Dodaj etap')}</div>${table(['Etap','Udział','Planowana kwota','Wpłaty','Termin','Faktura',''],d.stages.map(s=>`<tr><td><strong>${esc(s.name)}</strong><p class="muted" style="margin:4px 0">${esc(s.description)}</p></td><td>${C.quantity(s.percent)}%</td><td class="num">${money(t.agreed*s.percent/100)}</td><td class="num">${money(stagePaid(d,s.id))}</td><td>${date(s.due)}</td><td>${stageInvoiceCell(s)}</td><td>${btn('stage-edit','Edytuj','',`data-id="${s.id}"`)}</td></tr>`).join('')+`<tr><td><strong>Rozlicz w całości</strong></td><td>100%</td><td class="num">${money(C.finalWorkAmount(d))}</td><td class="num">${money(t.paid)}</td><td>—</td><td><a class="button" href="/bill/?new=1&brand=robisie&source=${encodeURIComponent(selected.id)}" target="_blank" rel="noopener">Wystaw fakturę</a></td><td>${btn('settle-all','Rozlicz w całości')}</td></tr>`)}<p class="muted" style="margin-top:14px">Etapy są liczone od zaakceptowanej oferty. Zmiana zakresu prac do rozliczenia końcowego: ${money(t.change)}.</p>`)}${invoiceList()}${card(`<div class="toolbar"><h2>Wpłaty inwestora</h2>${btn('receipt-add','Dodaj wpłatę','primary')}</div>${table(['Data','Rodzaj','Etap','Kwota','Opis',''],C.receiptRows(d).map(r=>`<tr><td>${date(r.date)}</td><td>${esc(r.kindLabel)}</td><td>${esc(r.stageLabel)}</td><td class="num">${money(r.amount)}</td><td>${esc(r.note)}</td><td>${receiptActions(r)}</td></tr>`).join(''))}`)}`;}
 const shopName=value=>String(value??'').trim().replace(/\s+/g,' ');
 const shopKey=value=>shopName(value).toLocaleLowerCase('pl');
 function purchaseShopFilters(){
@@ -749,7 +749,13 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
   const kind=b.dataset.kind||'work',invoiceId=$('#completion-invoice')?.value,action=a,remaining=Completion.summary(p())[kind==='materials'?'materialBalance':'workBalance'];
   b.disabled=true;await flushChanges({normalize:false});completionReturnId=selected.id;closeModal();
   try{
-   if(action==='completion-purchases')await settlePurchasesDialog();
+   if(action==='completion-zero'||action==='completion-zero-undo'){
+    await refreshCompletionData();
+    const current=Completion.summary(p()),undo=action==='completion-zero-undo';
+    const message=undo?'Cofnąć rozliczenie na 0 i przywrócić rzeczywiste saldo?':'Rozliczyć inwestycję na 0?\nDo dopłaty: '+money(current.due)+'\nDo zwrotu: '+money(current.refund)+'\nNie zapisujemy wpłaty, zwrotu ani zmiany faktur.';
+    if(confirm(message)){selected.payload=undo?Completion.undoZeroSettlement(p()):Completion.zeroSettlement(p());markDirty();await flushChanges({normalize:false});render();toast(undo?'Cofnięto rozliczenie na 0.':'Rozliczono inwestycję na 0.');}
+   }
+   else if(action==='completion-purchases')await settlePurchasesDialog();
    else if(action==='completion-settle-all')await settleAllCompletionDialog();
    else if(action==='completion-receipt')receiptDialog(null,kind,Math.max(0,remaining)||'');
    else if(action==='completion-work-paid')settleAllDialog(true);

@@ -1,4 +1,4 @@
-import * as C from './core.js?v=1.0.125';
+import * as C from './core.js?v=1.0.127';
 import * as I from './invoices.js?v=1.0.125';
 import * as B from './purchase-settlement.js?v=1.0.68';
 import {eligible} from './purchase-payments.js?v=1.0.125';
@@ -10,17 +10,24 @@ const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;
 // separate: a material advance cannot silently settle labour.
 export function summary(project){
  // Mixed settlements use one cash pool. The material-first split is analytical, not a new receipt.
- const t=C.totals(project),items=project.purchases||[];
- const materialCost=items.reduce((sum,item)=>sum+cents(Math.max(0,C.number(item.charge))),0);
- const pooled=project.mixedSettlement,receivedTotal=cents(t.materials.advances+t.paid);
- const materialReceived=pooled?Math.min(materialCost,receivedTotal):cents(t.materials.advances),workCost=cents(Math.max(0,project.works?.length?C.round(t.works.done-t.workCredit):C.finalWorkAmount(project))),workReceived=pooled?receivedTotal-materialReceived:cents(t.paid);
- const materialBalance=materialCost-materialReceived,workBalance=workCost-workReceived;
- const unallocated=pooled?0:items.reduce((sum,item)=>sum+cents(C.purchasePayment(item).remaining),0);
+ const raw=C.finalSettlement(project),{materialCost,materialReceived,workCost,workReceived,zeroed}=raw;
+ const pooled=project.mixedSettlement;
+ const materialBalance=zeroed?0:materialCost-materialReceived,workBalance=zeroed?0:workCost-workReceived;
+ const unallocated=zeroed?0:raw.unallocated;
  return {materialCost:materialCost/100,materialReceived:materialReceived/100,materialBalance:materialBalance/100,workCost:workCost/100,workReceived:workReceived/100,workBalance:workBalance/100,unallocated:unallocated/100,
   due:(pooled?Math.max(0,materialBalance+workBalance):Math.max(0,materialBalance)+Math.max(0,workBalance))/100,refund:(pooled?Math.max(0,-materialBalance-workBalance):Math.max(0,-materialBalance)+Math.max(0,-workBalance))/100,
-  open:materialBalance!==0||workBalance!==0||unallocated>0,
+  open:materialBalance!==0||workBalance!==0||unallocated>0,zeroed,adjustment:raw.adjustment,stale:!!project.zeroSettlement&&!zeroed,
   unfinished:(project.works||[]).filter(line=>line.included!==false&&!line.done&&C.number(line.qty)>0).length};
 }
+export function zeroSettlement(project,date=C.today()){
+ const raw=C.finalSettlement(project);
+ if(raw.zeroed||!summary(project).open)return structuredClone(project);
+ const next=structuredClone(project);
+ next.zeroSettlement={version:1,date,basis:raw.basis,materialAdjustment:(raw.materialReceived-raw.materialCost)/100,workAdjustment:(raw.workReceived-raw.workCost)/100,unallocated:raw.unallocated/100};
+ return next;
+}
+export function undoZeroSettlement(project){const next=structuredClone(project);delete next.zeroSettlement;return next;}
+
 export function status(project){const s=summary(project);return s.open?'Do rozliczenia':'Rozliczona';}
 export function invoiceSummaries(project,documents){
  const sources=B.sources(project,documents),seen=new Set();
@@ -74,12 +81,12 @@ function balance(amount){return row(amount>0?'Do dopłaty':amount<0?'Do zwrotu':
 export function markup(project,documents=[]){
  const s=summary(project),sales=documents.filter(d=>d.number&&d.status!=='draft'&&d.originKind!=='purchases'&&!d.referenceOnly&&!d.payload?.correction&&d.payload?.currency==='PLN');
  return `<p class="muted">${esc(project.name)} · ${esc(project.investor)}</p><div class="completion-columns">
- <section class="completion-section"><h3>Materiały</h3>${row('Koszt dla inwestora',s.materialCost)}${row('Otrzymane środki na materiały',s.materialReceived)}${balance(s.materialBalance)}
+ <section class="completion-section"><h3>Materiały</h3>${row('Koszt dla inwestora',s.materialCost)}${row('Otrzymane środki na materiały',s.materialReceived)}${s.zeroed?row('Korekta zamknięcia (nie jest wpłatą)',s.adjustment.materialAdjustment):''}${balance(s.materialBalance)}
  <p class="muted">Do przypisania do zakupów: <strong>${C.money(s.unallocated)}</strong>. Przypisanie wykorzystuje zapisane pieniądze i nie zwiększa wpłat.</p><div class="actions">${action('completion-purchases','Rozlicz zakupy',s.unallocated<=0?'disabled':'')}${action('completion-receipt','Dodaj wpłatę','data-kind="materials"')}</div></section>
- <section class="completion-section"><h3>Robocizna</h3>${row('Wykonane prace po rabatach i obniżkach',s.workCost)}${row('Otrzymane wpłaty za prace',s.workReceived)}${balance(s.workBalance)}
+ <section class="completion-section"><h3>Robocizna</h3>${row('Wykonane prace po rabatach i obniżkach',s.workCost)}${row('Otrzymane wpłaty za prace',s.workReceived)}${s.zeroed?row('Korekta zamknięcia (nie jest wpłatą)',s.adjustment.workAdjustment):''}${balance(s.workBalance)}
  ${s.unfinished?`<p class="notice">${s.unfinished} poz. nie oznaczono jako wykonane. Ich wartość nie jest doliczana do rozliczenia zamknięcia ani nowego wpisu w zarobkach.</p>`:''}<div class="actions">${action('completion-receipt','Dodaj wpłatę','data-kind="work"')}${action('completion-work-paid','Otrzymano pozostałą kwotę',s.workBalance<=0?'disabled':'')}</div></section></div>
  <section class="completion-section"><h3>Faktury i wcześniejsze wpłaty</h3>${invoicesMarkup(project,documents)}<p class="muted">„Pozostało do rozliczenia” obejmuje niewykorzystane wpłaty oraz niezapłaconą część faktury. Wybierz fakturę, aby powiązać wcześniejszą wpłatę albo zapisać nowy wpływ. Samo wystawienie lub przypisanie faktury nie oznacza zapłaty.</p>
  ${sales.length?`<label class="field">Faktura sprzedażowa<select id="completion-invoice">${sales.map(d=>`<option value="${esc(d.id)}">${esc(d.number)}</option>`).join('')}</select></label><div class="actions">${action('completion-invoice-link','Powiąż wcześniejszą wpłatę / rozlicz fakturę')}${action('completion-invoice-paid','Zapłacona')}</div>`:'<p class="muted">Brak faktur sprzedażowych do rozliczenia w PLN.</p>'}
  <div class="actions"><a class="button" data-action="stage-invoice" href="/bill/?new=1&amp;brand=robisie&amp;source=${encodeURIComponent(project.id||'')}" target="_blank" rel="noopener">Wystaw fakturę w Bill</a>${action('completion-refresh','Odśwież rozliczenie')}</div></section>
- <section class="completion-total" aria-live="polite"><h3>Podsumowanie zamknięcia</h3>${row('Łącznie do dopłaty',s.due)}${row('Łącznie do zwrotu',s.refund)}<div class="actions">${action('completion-settle-all','Uregulowano całość',s.due<=0&&s.unallocated<=0?'disabled class="primary"':'class="primary"')}</div><p class="muted">Rozlicz zakupy i wykonaną robociznę jednym zapisem. Najpierw wykorzystamy dostępne wpłaty, a brakującą kwotę pokażemy do potwierdzenia jako nowy wpływ. Saldo materiałów i robocizny pozostaje osobne. Nadwyżka w jednej części nie rozlicza automatycznie drugiej.</p>${s.open?'<p class="notice">Możesz zakończyć inwestycję z otwartym rozliczeniem. Zachowa oznaczenie „Do rozliczenia”.</p>':'<p class="positive">Materiały i robocizna są rozliczone.</p>'}<p>Dodanie do Moich zarobków będzie osobnym krokiem po zakończeniu.</p></section>`;
+ <section class="completion-total" aria-live="polite"><h3>Podsumowanie zamknięcia</h3>${row('Łącznie do dopłaty',s.due)}${row('Łącznie do zwrotu',s.refund)}<div class="actions">${action('completion-settle-all','Uregulowano całość',s.due<=0&&s.unallocated<=0?'disabled class="primary"':'class="primary"')}${s.zeroed?action('completion-zero-undo','Cofnij rozliczenie na 0'):action('completion-zero','Rozlicz na 0',s.open?'class="primary"':'disabled')}</div>${s.zeroed?`<p class="positive">Rozliczono na 0 dnia ${esc(s.adjustment.date)}. Nie zapisano wpłaty, zwrotu ani zmiany faktury. Nieprzypisane zakupy przed korektą: ${C.money(s.adjustment.unallocated)}.</p>`:s.stale?'<p class="notice">Kwoty zmieniły się po rozliczeniu na 0. Sprawdź saldo ponownie.</p>':''}<p class="muted">„Rozlicz na 0” zamyka różnicę wewnętrzną bez księgowania wpłaty ani zwrotu. Rozlicz zakupy i wykonaną robociznę jednym zapisem. Najpierw wykorzystamy dostępne wpłaty, a brakującą kwotę pokażemy do potwierdzenia jako nowy wpływ. Saldo materiałów i robocizny pozostaje osobne. Nadwyżka w jednej części nie rozlicza automatycznie drugiej.</p>${s.open?'<p class="notice">Możesz zakończyć inwestycję z otwartym rozliczeniem. Zachowa oznaczenie „Do rozliczenia”.</p>':'<p class="positive">Materiały i robocizna są rozliczone.</p>'}<p>Dodanie do Moich zarobków będzie osobnym krokiem po zakończeniu.</p></section>`;
 }

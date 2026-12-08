@@ -15,6 +15,7 @@ const db=createClient(Deno.env.get('SUPABASE_URL')!,secret,{auth:{persistSession
 const credentials=createStateCodec(secret,'saved-credentials-v1'),codec=createStateCodec(secret,'bill-ksef-v1'),api=ksefApi();
 const gusCodec=createStateCodec(secret,'bill-gus-config-v1');
 const smtpCodec=createStateCodec(secret,'bill-smtp-config-v1');
+const validRecipientEmail=/^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
 async function savedGusKey(){const row=checked(await db.from('bill_settings').select('payload').single());return row?.payload?.gusKeyCiphertext?(await gusCodec.open(row.payload.gusKeyCiphertext,SELLER.nip,'gus-config')).key:'';}
 async function acceptedSales(range:any){const rows=checked(await db.from('bill_invoices').select('id,number,status,ksef_number,payload,xml').eq('status','accepted').gte('payload->>issueDate',range.from).lte('payload->>issueDate',range.to).order('created_at',{ascending:false}).limit(1000));return (await Promise.all(rows.map(acceptedBillMetadata))).filter(Boolean);}
 const archive=createArchiveService({authorizeKsef:authKsef,secret,api,localSales:acceptedSales});
@@ -57,8 +58,7 @@ async function reminderRecipient(buyer:any){
  if(matches.length>1)return {recipient:'',recipientSource:null,recipientIssue:'W kartotece jest kilka pasujących wpisów. Uporządkuj je w zakładce Kontrahenci.'};
  const contact=matches[0]?.payload;
  const recipient=String((contact||buyer).email||'').trim();
- const validEmail=/^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
- if(recipient.length>254||!validEmail.test(recipient)){
+ if(recipient.length>254||!validRecipientEmail.test(recipient)){
   return {recipient:'',recipientSource:null,recipientIssue:'Uzupełnij adres e-mail nabywcy w zakładce Kontrahenci i otwórz podgląd ponownie.'};
  }
  return {recipient,recipientSource:contact?'party':'invoice',recipientIssue:''};
@@ -250,7 +250,7 @@ Deno.serve(async req=>{
    const prior=checked(await db.from('bill_payment_receipt_emails').select('state,recipient,sent_at,request_id').eq('invoice_id',row.id).maybeSingle());
    if(body.action==='receipt-preview'){
     const recipient=await reminderRecipient(row.payload.buyer||{});
-    return json({...content,...recipient,configured:Boolean(await savedSmtp(userId)),state:prior?.state||null,sentAt:prior?.sent_at||null});
+    return json({...content,...recipient,recipientIssue:recipient.recipient?'':'Wpisz adres e-mail odbiorcy, aby wysłać potwierdzenie.',configured:Boolean(await savedSmtp(userId)),state:prior?.state||null,sentAt:prior?.sent_at||null});
    }
    if(body.action==='receipt-dismiss'){
     if(prior)return json({state:prior.state});
@@ -260,19 +260,19 @@ Deno.serve(async req=>{
    }
    if(body.acknowledged!==true||!/^[0-9a-f-]{36}$/i.test(String(body.requestId||'')))throw Error('Potwierdź wysyłkę w podglądzie.');
    if(prior&&prior.state!=='dismissed')return json({state:prior.state});
-   const recipient=await reminderRecipient(row.payload.buyer||{});
-   if(!recipient.recipient)throw Error(recipient.recipientIssue);
-   if(body.recipient!==recipient.recipient||body.subject!==content.subject||body.text!==content.text||body.amount!==content.amount)throw Error('Dane płatności lub wiadomości zmieniły się. Otwórz podgląd ponownie.');
+   const recipient=typeof body.recipient==='string'?body.recipient.trim():'';
+   if(recipient.length>254||!validRecipientEmail.test(recipient))throw Error('Podaj poprawny adres e-mail odbiorcy.');
+   if(body.subject!==content.subject||body.text!==content.text||body.amount!==content.amount)throw Error('Dane płatności lub wiadomości zmieniły się. Otwórz podgląd ponownie.');
    const config=await savedSmtp(userId);if(!config)throw Error('Połącz skrzynkę kontakt@cleanfleet.pl w Ustawieniach Bill.');
-   const record={actor_id:userId,request_id:body.requestId,recipient:recipient.recipient,subject:content.subject,body:content.text,amount_cents:content.amount,currency:content.currency,state:'sending'};
+   const record={actor_id:userId,request_id:body.requestId,recipient,subject:content.subject,body:content.text,amount_cents:content.amount,currency:content.currency,state:'sending'};
    const claim=prior?await db.from('bill_payment_receipt_emails').update(record).eq('invoice_id',row.id).eq('state','dismissed').select('invoice_id').maybeSingle():await db.from('bill_payment_receipt_emails').insert({invoice_id:row.id,...record}).select('invoice_id').maybeSingle();
    if(claim.error?.code==='23505'||!claim.data)return json({state:'sending'});
    checked(claim);
    let transport,result;
    try{
     const {smtpTransport}=await import('./smtp.js');transport=await smtpTransport(config);
-    result=await transport.sendMail({from:'Robisię-Fer <kontakt@cleanfleet.pl>',to:recipient.recipient,subject:content.subject,text:content.text});
-    if(!result.accepted?.some((address:string)=>address.toLowerCase()===recipient.recipient.toLowerCase()))throw Error('Serwer nie potwierdził odbiorcy.');
+    result=await transport.sendMail({from:'Robisię-Fer <kontakt@cleanfleet.pl>',to:recipient,subject:content.subject,text:content.text});
+    if(!result.accepted?.some((address:string)=>address.toLowerCase()===recipient.toLowerCase()))throw Error('Serwer nie potwierdził odbiorcy.');
    }catch(_){checked(await db.from('bill_payment_receipt_emails').update({state:'uncertain'}).eq('invoice_id',row.id).eq('request_id',body.requestId));throw Error('Nie udało się potwierdzić wysyłki. Sprawdź folder Wysłane przed ponowną próbą.');}
    finally{transport?.close();}
    checked(await db.from('bill_payment_receipt_emails').update({state:'sent',provider_id:String(result.messageId||''),sent_at:new Date().toISOString()}).eq('invoice_id',row.id).eq('request_id',body.requestId));

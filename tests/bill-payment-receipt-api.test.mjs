@@ -39,8 +39,13 @@ test('Bill asks before sending, records one receipt, and never sends a duplicate
  assert.equal(preview.recipient,'klient@example.pl',JSON.stringify(preview));assert.equal(preview.amount,3000);assert.equal(preview.remaining,7000);
  assert.equal(deliveries.length,0);
  assert.match((await request('receipt-send',{recipient:preview.recipient,subject:preview.subject,text:preview.text,amount:preview.amount,requestId:crypto.randomUUID()})).error,/Potwierdź/);
- const body={recipient:preview.recipient,subject:preview.subject,text:preview.text,amount:preview.amount,requestId:crypto.randomUUID(),acknowledged:true};
+ row.payload.buyer.email=''; // The address is supplied in the preview, not required in the buyer record.
+ const body={recipient:'inny@example.pl',subject:preview.subject,text:preview.text,amount:preview.amount,requestId:crypto.randomUUID(),acknowledged:true};
+ assert.match((await request('receipt-send',{...body,recipient:'niepoprawny'})).error,/poprawny adres/);
+ assert.equal(deliveries.length,0);
  assert.equal((await request('receipt-send',body)).state,'sent');assert.equal(deliveries.length,1);
+ assert.equal(deliveries[0].to,'inny@example.pl');
+ assert.equal(rows.bill_payment_receipt_emails[0].recipient,'inny@example.pl');
  assert.equal((await request('receipt-send',{...body,requestId:crypto.randomUUID()})).state,'sent');assert.equal(deliveries.length,1);
  assert.equal((await request('receipt-dismiss')).state,'sent');
 });

@@ -1,4 +1,5 @@
 // Conservative matching: a company credit must name exactly one complete invoice number.
+import {invoiceSettlement} from '../../../bill/invoice-settlement.js';
 // Amount alone and personal-account statements are never payment evidence.
 const token=s=>String(s||'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 export function matchBankCredits(invoices,incomes){
@@ -63,7 +64,7 @@ export async function reconcileBillPayments(db,ownerId,state,Payments,invoiceAmo
  const links=await db.from('bill_bank_payment_links').select('invoice_id,income_id').eq('owner_id',ownerId);
  if(links.error)throw links.error;
  const incomes=Payments.businessIncomeState(state).incomes;
- const {matches:matched,candidates}=bankProposals((rows.data||[]).map(r=>({...r,totalCents:invoiceAmount(r.payload)})),incomes,links.data||[]);
+ const {matches:matched,candidates}=bankProposals((rows.data||[]).map(r=>({...r,totalCents:r.payload?.correction?invoiceAmount(r.payload):invoiceSettlement(r,rows.data||[],invoiceAmount).total})),incomes,links.data||[]);
  const old=new Map((marks.data||[]).map(r=>[r.invoice_id,r]));
  for(const row of rows.data||[]){
   const match=matched.get(row.id),prior=old.get(row.id),bank_cents=match?.amountCents??null,bank_payments=match?.payments||[],bank_candidates=candidates.get(row.id)||[];

@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {stripTypeScriptTypes} from 'node:module';
 import {readFile} from 'node:fs/promises';
-import {partyCountry} from '../supabase/functions/cleanfleet-bill/invoice.js';
+import {partyCountry,invoiceAmount} from '../supabase/functions/cleanfleet-bill/invoice.js';
 import {receiptText,DEFAULT_RECEIPT_TEMPLATE} from '../supabase/functions/cleanfleet-bill/receipt.js';
+import {invoiceSettlement} from '../bill/invoice-settlement.js';
 
 test('Bill asks before sending, records one receipt, and never sends a duplicate',async()=>{
  const id='10000000-0000-4000-8000-000000000001';
@@ -12,7 +13,7 @@ test('Bill asks before sending, records one receipt, and never sends a duplicate
  const rows={user_roles:[{user_id:'owner',role:'admin'}],bill_invoices:[row],bill_smtp_credentials:[{user_id:'owner',ciphertext:'fixture'}],bill_payment_evidence:[{invoice_id:id,bank_cents:3000,manual_paid:false}],bill_payment_receipt_emails:[]};
  let handler;const deliveries=[];
  const db={auth:{getUser:async()=>({data:{user:{id:'owner'}}})},from(table){
-  const q={filters:[],mutation:null,select(){return this;},eq(key,value){this.filters.push([key,value]);return this;},order(){return this;},limit(){return this;},
+  const q={filters:[],mutation:null,allCorrections:false,select(){return this;},eq(key,value){this.filters.push([key,value]);return this;},not(){this.allCorrections=true;return this;},order(){return this;},limit(){return this;},
    insert(value){this.mutation=['insert',value];return this;},update(value){this.mutation=['update',value];return this;},
    run(){const collection=rows[table]||[],found=collection.filter(x=>this.filters.every(([k,v])=>x[k]===v));
     if(this.mutation?.[0]==='insert'){
@@ -20,13 +21,13 @@ test('Bill asks before sending, records one receipt, and never sends a duplicate
      const item={...this.mutation[1]};collection.push(item);return {data:item,error:null};
     }
     if(this.mutation?.[0]==='update'){for(const item of found)Object.assign(item,this.mutation[1]);return {data:found[0]||null,error:null};}
-    return {data:found[0]||null,error:null};},
+    return {data:this.allCorrections?found.filter(x=>x.payload?.correction):found[0]||null,error:null};},
    single(){return Promise.resolve(this.run());},maybeSingle(){return Promise.resolve(this.run());},then(resolve){resolve(this.run());}
   };return q;
  }};
  const source=stripTypeScriptTypes(await readFile(new URL('../supabase/functions/cleanfleet-bill/index.ts',import.meta.url),'utf8'));
  const imports=new Map([...source.matchAll(/import\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"]/g)].map(m=>[m[2],m[1].split(',').map(s=>s.trim())]));
- const implementations={createClient:()=>db,createArchiveService:()=>async()=>{},ksefApi:()=>async()=>{},createStateCodec:()=>({open:async()=>({})}),partyCountry};
+ const implementations={createClient:()=>db,createArchiveService:()=>async()=>{},ksefApi:()=>async()=>{},createStateCodec:()=>({open:async()=>({})}),partyCountry,invoiceAmount,invoiceSettlement};
  const context=vm.createContext({console,Request,Response,JSON,crypto,Deno:{env:{get:()=>''},serve:fn=>handler=fn}});
  const synthetic=values=>new vm.SyntheticModule(Object.keys(values),function(){for(const [name,value] of Object.entries(values))this.setExport(name,value);},{context});
  const module=new vm.SourceTextModule(source,{context,importModuleDynamically:async spec=>{

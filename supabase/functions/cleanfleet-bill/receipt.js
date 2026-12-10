@@ -21,15 +21,18 @@ export function validReceiptTemplate(input){
  return {subject,body};
 }
 
-export function receiptText(row,evidence,template=DEFAULT_RECEIPT_TEMPLATE){
+export function receiptText(row,evidence,template=DEFAULT_RECEIPT_TEMPLATE,settlement=null){
  if(!row.number||row.status==='draft'||row.payload?.correction)throw Error('Potwierdzenie dotyczy tylko wystawionej faktury.');
- const total=invoiceAmount(row.payload),bank=Number(evidence?.bank_cents);
+ const total=settlement?.total??invoiceAmount(row.payload),bank=Number(evidence?.bank_cents);
  const hasBank=Number.isSafeInteger(bank)&&bank>0;
  if(!evidence?.manual_paid&&!hasBank)throw Error('Brak potwierdzonej wpłaty dla tej faktury.');
  if(!Number.isSafeInteger(total)||total<=0)throw Error('Nieprawidłowa kwota faktury.');
  const amount=hasBank?Math.min(total,bank):total,remaining=total-amount;
  const currency=row.payload.currency||'PLN',money=cents=>new Intl.NumberFormat('pl-PL',{style:'currency',currency}).format(cents/100);
- const values={numer:row.number,kwota:money(amount),saldo:remaining?` Do zapłaty pozostaje ${money(remaining)}.`:''};
+ const corrections=settlement?.corrections?.map(r=>r.number).filter(Boolean)||[];
+ const note=corrections.length?` Kwota należna po korektach (${corrections.join(', ')}): ${money(total)}.`:'';
+ const values={numer:row.number,kwota:money(amount),saldo:note+(remaining?` Do zapłaty pozostaje ${money(remaining)}.`:'')};
  const fill=value=>String(value).replace(/\{\{(numer|kwota|saldo)\}\}/g,(_,key)=>values[key]);
- return {subject:fill(template.subject),text:fill(template.body),amount,remaining,currency};
+ const body=fill(template.body);
+ return {subject:fill(template.subject),text:corrections.length&&!template.body.includes('{{saldo}}')?body+`\n\n${note.trim()}${remaining?` Do zapłaty pozostaje ${money(remaining)}.`:''}`:body,amount,remaining,currency};
 }

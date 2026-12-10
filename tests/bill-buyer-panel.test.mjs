@@ -1,3 +1,4 @@
+import * as Settlement from '../bill/invoice-settlement.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -10,7 +11,7 @@ async function setup(){
  const context=vm.createContext({console,crypto,URL,URLSearchParams,structuredClone,location:{search:''},setTimeout:()=>0,clearTimeout(){},window:{addEventListener(){}},document:{querySelector:()=>({innerHTML:'',classList:{add(){},remove(){}}}),querySelectorAll:()=>[],addEventListener(){}}});
  const source=await readFile(new URL('../bill/app.js',import.meta.url),'utf8');
  const module=new vm.SourceTextModule(source+`\nexport function panel(payload,expanded=null){editor={id:'invoice',payload};data.parties=[];data.settings={};data.sources={companies:[{id:'cf',name:'Fleet'}],billing:[{id:'billing',name:'Billing'}],projects:[{id:'rs',name:'Project',number:'UUR1'}]};return buyerPanel(payload,expanded);}export {buyerReady,buyerSummary};`,{context});
- await module.link(spec=>{const values=spec.includes('invoice-groups')?Groups:spec.includes('payment-status')?Payment:spec.includes('payment-demand')?Demand:spec.startsWith('./core')?C:spec.startsWith('./api')?{restoreSession:()=>null}:{preview(){},previewHtml(){}};return new vm.SyntheticModule(Object.keys(values),function(){for(const [key,value] of Object.entries(values))this.setExport(key,value);},{context});});
+ await module.link(spec=>{const values=spec.includes('invoice-groups')?Groups:spec.includes('invoice-settlement')?Settlement:spec.includes('payment-status')?Payment:spec.includes('payment-demand')?Demand:spec.startsWith('./core')?C:spec.startsWith('./api')?{restoreSession:()=>null}:{preview(){},previewHtml(){}};return new vm.SyntheticModule(Object.keys(values),function(){for(const [key,value] of Object.entries(values))this.setExport(key,value);},{context});});
  await module.evaluate();return module.namespace;
 }
 const buyer={kind:'company',name:'TVM Transport & Logistics GmbH',nip:'DE338759809',address:'Zollhof 8',city:'40221 Dusseldorf',country:'DE'};

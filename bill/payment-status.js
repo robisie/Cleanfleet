@@ -26,14 +26,14 @@ export function paymentStatus(invoice,source,mark=null){
 }
 
 
-export function invoicePaymentSummary(rows,amountCents,statusFor){
+export function invoicePaymentSummary(rows,amountCents,statusFor,settledTotal=null){
  const paid={count:0,amounts:new Map()},unpaid={count:0,amounts:new Map()};
  for(const row of rows){
   if(!row.number||row.status==='draft'||row.payload?.correction)continue;
   const currency=row.payload?.currency;
   if(!['PLN','EUR'].includes(currency))continue;
   try{
-   const total=amountCents(row.payload);
+   const total=settledTotal?settledTotal(row):amountCents(row.payload);
    if(!Number.isSafeInteger(total)||total<=0)continue;
    const status=statusFor(row);
    const settled=['paid','manual_paid'].includes(status.state);

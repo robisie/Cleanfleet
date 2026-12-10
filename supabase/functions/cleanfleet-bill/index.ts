@@ -7,6 +7,7 @@ import {createClient} from 'npm:@supabase/supabase-js@2.57.4';
 import {openAccount} from '../pack-bank-mail/vault.js';
 import '../pack-bank-mail/engine.js';
 import {reconcileBillPayments} from '../_shared/bill-bank-match.js';
+import {invoiceSettlement} from '../../../bill/invoice-settlement.js';
 import {createStateCodec,hash} from '../cleanfleet-ksef/core.js';
 import {normalize,newInvoice,party,partyCountry,invoiceXml,invoiceAmount,advanceAllocation,SELLER,today,validBank,correctionSeed,storedPayload,externalReference} from './invoice.js';
 import {ksefApi,authenticate,openSession,invoiceStatus,KsefError} from './ksef.js';
@@ -246,7 +247,9 @@ Deno.serve(async req=>{
    await reconcileVault(userId);
    const evidence=checked(await db.from('bill_payment_evidence').select('manual_paid,bank_cents').eq('invoice_id',row.id).maybeSingle());
    const {receiptText}=await import('./receipt.js');
-   const content=receiptText(row,evidence,await savedReceiptTemplate(userId));
+   const family=checked(await db.from('bill_invoices').select('id,number,status,payload').eq('creator_id',userId).not('payload->correction','is',null).limit(1000));
+   if(family.length===1000)throw Error('Historia korekt jest zbyt długa. Nie można potwierdzić salda.');
+   const content=receiptText(row,evidence,await savedReceiptTemplate(userId),invoiceSettlement(row,[row,...family],invoiceAmount));
    const prior=checked(await db.from('bill_payment_receipt_emails').select('state,recipient,sent_at,request_id').eq('invoice_id',row.id).maybeSingle());
    if(body.action==='receipt-preview'){
     const recipient=await reminderRecipient(row.payload.buyer||{});

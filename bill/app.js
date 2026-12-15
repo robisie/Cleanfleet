@@ -1,6 +1,6 @@
 import * as Finance from './financial-summary.js?v=1.0.86';
 import {invoiceGroups} from './invoice-groups.js?v=1.0.38';
-import * as KSEF from './ksef.js?v=1.0.65';
+import * as KSEF from './ksef.js?v=1.0.66';
 import * as C from './core.js?v=1.0.84';
 import * as API from './api.js?v=1.0.87';
 import {preview,previewHtml} from './pdf.js?v=1.0.84';

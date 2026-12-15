@@ -26,6 +26,20 @@ async function setup(correctionChoice,{fastTimers=false,storage}={}){
 const number=i=>'6351861297-20261016-123456789ABC-'+String(i).padStart(2,'0');
 const row=i=>({ksefNumber:number(i),invoiceNumber:'FV/'+i,issueDate:'2026-10-16',seller:{nip:'6351861297',name:'<img src=x onerror=alert(1)>'},buyer:{name:'Nabywca'},grossAmount:100,currency:'PLN'});
 const supplierGoods=()=>[1,2,3].map(i=>({metadata:row(i),item:{index:1,name:'Koszt',unit:'szt.',gross:100},capacity:1,assigned:i===1?1:0,classifiedCompany:i===1?1:0,available:i===1?0:1,returned:0}));
+test('purchase summary adds corrections and keeps currencies separate, including incomplete pages',async()=>{
+ const {n,root}=await setup(),rows=[row(1),{...row(2),invoiceType:'Kor',grossAmount:-25.55},{...row(3),currency:'EUR',grossAmount:49.9}];
+ n.setupTest(root,async()=>({invoices:[]}),rows);
+ assert.match(root.innerHTML,/Zakupy za wybrany okres/);
+ assert.match(root.innerHTML,/74,45 PLN/);
+ assert.match(root.innerHTML,/49,90 EUR/);
+ assert.match(root.innerHTML,/3 faktur/);
+ n.testState().state.hasMore=true;
+ root.oninput({target:{id:'kf-search',value:'FV/2'}});
+ assert.match(root.querySelector('#kf-purchase-summary').outerHTML,/−?25,55 PLN|\-25,55 PLN/);
+ assert.match(root.querySelector('#kf-purchase-summary').outerHTML,/tylko wczytane faktury/);
+ n.setupTest(root,async()=>({invoices:[]}),rows,'sales');
+ assert.doesNotMatch(root.innerHTML,/Zakupy za wybrany okres/);
+});
 test('supplier batch writes only checked invoices; skipping the dialog writes nothing',async()=>{
  for(const selected of [null,[],[number(3)]]){
   const {n}=await setup(),goods=supplierGoods(),writes=[];

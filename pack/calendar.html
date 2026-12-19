@@ -15,6 +15,15 @@
 /* Full background with the same centered working area as other Pack modules. */
 .app{max-width:none;width:100%;padding:0 0 32px}.app>.topbar{padding:16px 10vw;background:#161c18;border-bottom:1px solid #2b352f}#content{width:80%;margin:20px auto 0;min-width:0}.loading{padding:24px}input,select,textarea{font-size:16px!important}.gate-error{padding:40px;color:#ffc0c0}body{min-height:100dvh}
 @media(max-width:760px){.app>.topbar{padding:12px;flex-wrap:wrap}.app>.topbar .brand{order:-1;flex:1 1 100%}#content{width:calc(100% - 24px)}.topbar .btn{min-height:44px}}
+
+/* Holidays are calendar context, not draggable or editable business entries. */
+.week-head div:last-child,.day-off .day-num,.day-off .week-title,.day-off .day-hero h2{color:#ff9696}
+.holiday-event{background:#40252a;border:1px solid #88454c;border-left:4px solid #ed727c;border-radius:8px;padding:5px 6px;color:#ffd2d4;min-width:0}
+.holiday-event strong{display:block;font-size:11px;line-height:1.25;overflow-wrap:anywhere}
+.holiday-event small{display:block;font-size:9px;color:#ffc2c6;margin-top:3px}
+.week-events .holiday-event,.day-events .holiday-event{padding:9px}
+.week-events .holiday-event strong,.day-events .holiday-event strong{font-size:13px}
+@media(max-width:760px){.holiday-event{padding:4px 3px;border-left-width:3px}.holiday-event strong{font-size:10px}.month-grid .holiday-event small{display:none}}
 </style>
 <script defer src="/app/form-controls.js?v=20261101-3"></script></head>
 <body>
@@ -60,5 +69,5 @@
 
 
 
-<script src="/app/vendor/supabase-2.57.4.min.js"></script><script type="module" src="/pack/calendar.js?v=124"></script></body>
+<script src="/app/vendor/supabase-2.57.4.min.js"></script><script type="module" src="/pack/calendar.js?v=125"></script></body>
 </html>

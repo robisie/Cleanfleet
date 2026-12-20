@@ -8,7 +8,7 @@ function project(){const p=R.newProject('Tajna nazwa inwestycji','Jan Testowy');
 function invoice(p,seed){return {...B.newInvoice('robisie'),buyer:{kind:'person',name:'Jan Testowy',address:'Testowa 1',city:'00-001 Warszawa',country:'PL'},payment:'cash',lines:seed.lines,source:{app:'robisie',id:p.id,invoiceMode:'detailed'}};}
 test('simple is default, all full/balance options use generic name and stages use ordinal numbers',()=>{
  const p=project(),seed=Bridge.investmentInvoiceSeed(p);assert.equal(seed.description,'Usługi remontowe');assert.equal(seed.source.invoiceMode,'simple');
- for(const o of seed.amountOptions.filter(o=>!o.stageId))assert.equal(o.description,'Usługi remontowe');
+ for(const o of seed.amountOptions.filter(o=>!o.stageId&&o.id!=='remaining'))assert.equal(o.description,'Usługi remontowe');
  assert.equal(Bridge.stageInvoiceSeed(p,'second').description,'Usługi remontowe — rozliczenie etapu 2');assert.equal(Bridge.stageInvoiceSeed(p,'second').source.invoiceMode,'simple');
  assert.ok(!JSON.stringify(seed.amountOptions).includes('UUR-RS'));assert.equal(seed.detailed.lines.length,2);assert.ok(!seed.detailed.lines.some(l=>l.name==='Wyłączone'));
 });
@@ -23,7 +23,7 @@ test('material charges and material balances can be invoiced independently of wo
  assert.equal(choices['materials-remaining'].description,'Materiały do prac remontowych');
  assert.equal(choices['remaining'].description,'Rozliczenie robocizny i materiałów');
  assert.equal(Math.round((Number(choices['remaining'].amount)-Number(choices['work-remaining'].amount))*100),48766);
- assert.equal(choices.completed,undefined);
+ assert.equal(choices.completed.redundant,true);
  p.payload.receipts=[];
  assert.equal(Bridge.investmentInvoiceSeed(p).amountOptions.some(o=>o.id==='materials-total'),false);
  p.payload.mixedSettlement=true;

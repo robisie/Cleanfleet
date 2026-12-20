@@ -25,13 +25,13 @@ export function investmentInvoiceSeed(project){
  const materialsDue=t.zeroSettlement?0:round(-t.materials.balance);
  const materialName='Materiały do prac remontowych';
  const amountOptions=[
-  ...(t.works.done===t.workRemaining?[]:[choice('completed','Wykonana robocizna — pełna wartość',t.works.done)]),
+  choice('completed','Wykonana robocizna — pełna wartość',t.works.done,description(),{redundant:t.works.done===t.workRemaining}),
   choice('work-remaining','Robocizna — pozostało do rozliczenia',t.workRemaining),
   ...(t.materials.charged>0?[
    choice('materials-remaining','Materiały — pozostało do rozliczenia',materialsDue,materialName),
    ...(materialsDue===t.materials.charged?[]:[choice('materials-total','Materiały — pełna wartość',t.materials.charged,materialName)]),
   ]:[]),
-  ...(t.remaining===t.workRemaining?[]:[choice('remaining','Robocizna i materiały — łącznie pozostało',t.remaining,'Rozliczenie robocizny i materiałów')]),
+  choice('remaining','Robocizna i materiały — łącznie pozostało',t.remaining,'Rozliczenie robocizny i materiałów',{redundant:t.remaining===t.workRemaining}),
   choice('whole','Cała robocizna — jedna pozycja',p.works?.length?t.works.after:t.agreed),
   ...(p.stages||[]).map((s,i)=>choice('stage:'+s.id,`Etap ${i+1} · ${s.name}`,t.agreed*number(s.percent)/100,description(i+1),{stageId:s.id,stageNumber:i+1})),
  ];

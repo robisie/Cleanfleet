@@ -12,6 +12,27 @@ test('simple is default, all full/balance options use generic name and stages us
  assert.equal(Bridge.stageInvoiceSeed(p,'second').description,'Usługi remontowe — rozliczenie etapu 2');assert.equal(Bridge.stageInvoiceSeed(p,'second').source.invoiceMode,'simple');
  assert.ok(!JSON.stringify(seed.amountOptions).includes('UUR-RS'));assert.equal(seed.detailed.lines.length,2);assert.ok(!seed.detailed.lines.some(l=>l.name==='Wyłączone'));
 });
+test('material charges and material balances can be invoiced independently of work',()=>{
+ const p=project();
+ p.payload.purchases=[{id:'materials',amount:750,charge:800,paid:false,paidAmount:0}];
+ p.payload.receipts=[{id:'advance',kind:'materials',amount:312.34}];
+ const seed=Bridge.investmentInvoiceSeed(p),choices=Object.fromEntries(seed.amountOptions.map(o=>[o.id,o]));
+ assert.deepEqual(seed.materialAmounts,{charged:800,advances:312.34});
+ assert.equal(choices['materials-remaining'].amount,'487.66');
+ assert.equal(choices['materials-total'].amount,'800.00');
+ assert.equal(choices['materials-remaining'].description,'Materiały do prac remontowych');
+ assert.equal(choices['remaining'].description,'Rozliczenie robocizny i materiałów');
+ assert.equal(Math.round((Number(choices['remaining'].amount)-Number(choices['work-remaining'].amount))*100),48766);
+ assert.equal(choices.completed,undefined);
+ p.payload.receipts=[];
+ assert.equal(Bridge.investmentInvoiceSeed(p).amountOptions.some(o=>o.id==='materials-total'),false);
+ p.payload.mixedSettlement=true;
+ p.payload.receipts=[{id:'shared',kind:'work',amount:312.34}];
+ assert.equal(Bridge.investmentInvoiceSeed(p).amountOptions.find(o=>o.id==='materials-remaining').amount,'487.66');
+ const closing=R.finalSettlement(p.payload,R.totals(p.payload));
+ p.payload.zeroSettlement={version:1,basis:closing.basis};
+ assert.equal(Bridge.investmentInvoiceSeed(p).amountOptions.find(o=>o.id==='materials-remaining').amount,'0.00');
+});
 test('detailed preserves all included calculation rows and displayed units/prices; discount and source rounding settle exact cents',async()=>{
  const p=project(),before=structuredClone(p),seed=Bridge.detailedInvoiceSeed(p),normalized=B.normalize(invoice(p,seed));assert.equal(B.total(normalized),Math.round(R.totals(p.payload).works.after*100));assert.equal(seed.lines[0].name,'Malowanie');assert.equal(seed.lines[0].qty,'2.345');assert.equal(seed.lines[0].price,'10.05');assert.equal(seed.lines[1].name,'Montaż');assert.deepEqual(p,before);
  const xml=B.invoiceXml({number:'A9/10/2026',payload:normalized});assert.equal((xml.match(/<FaWiersz>/g)||[]).length,2);assert.ok(xml.includes('<P_10>'));assert.ok(xml.includes('<P_11>'));const previous=globalThis.location;globalThis.location={origin:'https://example.test'};try{const html=await documentHtml({number:'A9/10/2026',status:'issued',payload:normalized});assert.ok(html.includes('Malowanie'));assert.ok(html.includes('Montaż'));assert.ok(html.includes('Rabat / wyrównanie'));}finally{globalThis.location=previous;}

@@ -309,6 +309,31 @@ Deno.serve(async req=>{
    return json({state:'sent',attached:delivery.attached});
   }
   if(String(body.action||'').startsWith('ksef-')){const result=await archive(body,userId);return result instanceof Uint8Array?new Response(result,{headers:{...headers,'Content-Type':'application/octet-stream'}}):json(result);}
+  if(body.action==='fleet-source-washes'){
+   const {companyId,billingCompanyId,period}=body;
+   if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(period||''))throw Error('Wybierz miesiąc prania.');
+   checked(await db.from('companies').select('id').eq('id',companyId).eq('active',true).single());
+   const billing=billingCompanyId?checked(await db.from('billing_companies').select('currency').eq('id',billingCompanyId).eq('company_id',companyId).eq('active',true).single()):null;
+   const [year,month]=period.split('-').map(Number);
+   const end=new Date(Date.UTC(year,month,1)).toISOString().slice(0,10);
+   const size=120,available=[];
+   for(let offset=0;;offset+=size){
+    let query=db.from('wash_records').select('id,plate,wash_date,cost,currency,performed_by')
+     .eq('company_id',companyId).eq('approved',true).gte('wash_date',period+'-01').lt('wash_date',end)
+     .gte('cost',0).in('currency',['PLN','EUR']).order('wash_date').order('id').range(offset,offset+size-1);
+    query=billing?query.eq('billing_company_id',billingCompanyId).eq('currency',billing.currency):query.is('billing_company_id',null);
+    const rows=checked(await query);
+    const eligible=rows.filter((row:any)=>String(row.performed_by||'').trim().toLowerCase()==='michał');
+    if(eligible.length){
+     const ids=eligible.map((row:any)=>row.id);
+     const used=await Promise.all(['invoice_items','bill_fleet_items'].map(table=>db.from(table).select('wash_record_id').in('wash_record_id',ids)));
+     const blocked=new Set(used.flatMap(result=>checked(result).map((row:any)=>row.wash_record_id)));
+     available.push(...eligible.filter((row:any)=>!blocked.has(row.id)).map(({id,plate,wash_date,cost,currency}:any)=>({id,plate,wash_date,cost,currency})));
+    }
+    if(rows.length<size)break;
+   }
+   return json(available);
+  }
   if(body.action==='fleet-create'){
    if(!/^[0-9a-f-]{36}$/i.test(body.id||'')||!Array.isArray(body.recordIds)||body.recordIds.length>200||!Number.isSafeInteger(body.expectedCents)||body.expectedCents<=0)throw Error('Nieprawidłowy wybór aut.');
    const description=String(body.description||'').trim();if(!description||description.length>400)throw Error('Wpisz nazwę usługi (do 400 znaków).');
@@ -316,6 +341,18 @@ Deno.serve(async req=>{
    const billing=body.billingCompanyId?checked(await db.from('billing_companies').select('*').eq('id',body.billingCompanyId).eq('company_id',body.companyId).eq('active',true).single()):null;
    const settings=checked(await db.from('bill_settings').select('payload').single());
    const payload={...newInvoice('cleanfleet'),buyer:fleetParty(company,billing),bank:settings?.payload?.bank||'',lines:[{name:description,unit:'szt.',qty:'1',price:'0.00'}]};
+   if(body.editorDraft&&typeof body.editorDraft==='object'&&!Array.isArray(body.editorDraft)){
+    const draft=body.editorDraft;
+    for(const key of ['issueDate','dueDate','payment','bank','notes','orderNumber','contractNumber'] as const)
+     if(typeof draft[key]==='string')payload[key]=draft[key];
+    // Keep an incomplete buyer editable, as for a manually saved draft.
+    const draftParty=(value:any)=>Object.fromEntries(['kind','name','nip','address','city','country','email','phone','regon','krs']
+     .map(key=>[key,typeof value?.[key]==='string'?value[key]:'']));
+    if(typeof draft.buyer?.name==='string'&&draft.buyer.name.trim())Object.assign(payload,{buyer:draftParty(draft.buyer)});
+    if(draft.recipient)Object.assign(payload,{recipient:draftParty(draft.recipient)});
+    if(draft.paid)Object.assign(payload,{paid:Object.fromEntries(['amount','method','date']
+     .map(key=>[key,typeof draft.paid[key]==='string'?draft.paid[key]:'']))});
+   }
    return json(checked(await db.rpc('bill_create_fleet_draft',{p_id:body.id,p_user:userId,p_company:body.companyId,p_billing:body.billingCompanyId||null,p_period:body.period,p_ids:body.recordIds,p_payload:payload,p_options:fleetOptions(body.options),p_expected:body.expectedCents})));
   }
   if(body.action==='fleet-payments')return json(await fleetPaymentEvidence(db,body.ids));

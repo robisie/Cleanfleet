@@ -73,3 +73,57 @@ test('billing gates access, escapes contractor text, and shares monthly numberin
  row.status='accepted';row.payload.correction=correction.correction;m.namespace.testView('invoices',row);assert.doesNotMatch(node('#app').innerHTML,/invoice-overdue/);
 
 });
+
+test('position imports preserve the buyer and use the selected source',async()=>{
+ const nodes=new Map([['#app',{innerHTML:''}]]);
+ const payload=C.newInvoice();
+ payload.buyer={name:'Nabywca faktury'};
+ const requests=[];
+ const api={restoreSession:()=>null,call:async request=>{
+  requests.push(request);
+  return {id:request.id,status:'draft',payload:{...request.editorDraft,source:{app:'cleanfleet',fleetId:request.id},lines:[{name:'Pranie — TAB123',price:'75.50'}]}};
+ }};
+ const context=vm.createContext({console,crypto,URL,URLSearchParams,structuredClone,location:{search:''},
+  FormData:class{constructor(form){this.form=form;}getAll(){return this.form.checked;}},
+  window:{addEventListener(){},confirm:()=>true},
+  document:{querySelector:selector=>nodes.get(selector)??null,querySelectorAll:()=>[],addEventListener(){}}});
+ const src=await readFile(new URL('../bill/app.js',import.meta.url),'utf8');
+ const module=new vm.SourceTextModule(src+`
+ readEditor=()=>{};showImportedPositions=()=>{};toast=()=>{};
+ export function init(p){editor={id:'draft',revision:0,payload:p};}
+ export function current(){return editor;}
+ export {applyRobisiePositions,applyFleetPositions,positionSources};
+ `,{context});
+ await module.link(spec=>{
+  const values=spec.startsWith('./core')?C:spec.startsWith('./api')?api:spec.includes('invoice-groups')?Groups:
+   spec.includes('invoice-settlement')?Settlement:spec.includes('payment-status')?Payment:spec.includes('payment-demand')?Demand:
+   {preview(){},previewHtml(){}};
+  return new vm.SyntheticModule(Object.keys(values),function(){for(const [key,value] of Object.entries(values))this.setExport(key,value);},{context});
+ });
+ await module.evaluate();
+ const ui=module.namespace;
+ ui.init(payload);
+ assert.match(ui.positionSources(payload),/Wczytaj z CleanFleet/);
+ assert.match(ui.positionSources(payload),/Wczytaj z Robisię/);
+ const seed={buyer:{name:'Inwestor'},source:{app:'robisie',id:'project',invoiceMode:'simple'},currency:'PLN',
+  amountOptions:[{id:'remaining',description:'Usługi remontowe',amount:'1250.50'}]};
+ nodes.set('#robisie-positions-form',{isConnected:true,positionSeed:seed,elements:{project:{value:'project'},choice:{value:'remaining'}}});
+ await ui.applyRobisiePositions();
+ assert.equal(ui.current().payload.buyer.name,'Nabywca faktury');
+ assert.equal(ui.current().payload.source.id,'project');
+ assert.equal(ui.current().payload.lines[0].price,'1250.50');
+ const selection={company:'company:',companyId:'company',period:'2026-12',rows:[{id:'wash1',cost:75.5,currency:'PLN'},{id:'wash2',cost:30,currency:'EUR'}]};
+ const form={washSelection:selection,checked:['wash1','wash2'],elements:{company:{value:'company:'},period:{value:'2026-12'}}};
+ nodes.set('#fleet-positions-form',form);
+ await assert.rejects(ui.applyFleetPositions(),/jednej walucie/);
+ assert.equal(requests.length,0);
+ form.checked=['wash1'];
+ await ui.applyFleetPositions();
+ assert.equal(requests[0].action,'fleet-create');
+ assert.equal(requests[0].recordIds.join(','),'wash1');
+ assert.equal(requests[0].expectedCents,7550);
+ assert.equal(requests[0].editorDraft.buyer.name,'Nabywca faktury');
+ assert.equal(ui.current().payload.source.fleetId,'draft');
+ assert.equal(ui.current().payload.lines[0].price,'75.50');
+ assert.equal(ui.positionSources(ui.current().payload),'');
+});

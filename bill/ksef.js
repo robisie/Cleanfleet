@@ -359,7 +359,7 @@ async function assignInvestment(number,signal){
   if(matches.length){const decision=await chooseDuplicate(matches,signal);if(decision===null)return;replacement=decision||null;}
  }
  let billId=row.billId||null;
- if(billId){const original=await api({action:'document',id:billId},{signal});if(original.payload.source?.app==='robisie'&&original.payload.source.id!==project)throw Error('Faktura w Bill jest już powiązana z inną inwestycją.');}
+ if(billId){const original=await api({action:'document',id:billId},{signal}),source=original.investment_link??original.payload.source;if(source?.app==='robisie'&&source.id!==project)throw Error('Faktura w Bill jest już powiązana z inną inwestycją. Najpierw zmień jej przypisanie w Billu.');}
  progress('Przypisywanie faktury do inwestycji…');
  const result=await integration.assign({project,number,kind:state.kind,xml,billId,indices,entries,referenceOnly,previous:existing,replacement,projectRevision});
  if(state.kind==='purchases')remember(globalThis.localStorage,integration.userId,counterparty(row,'purchases').id,{project});
@@ -426,3 +426,4 @@ async function paymentDemand(number,signal){
  const {showKsefDemand}=await import('./ksef-demand.js?v=1.0.38');check(signal);
  const saved=await showKsefDemand({xml,metadata:row,original,link,loadProject,defaultBank:integration.bank||'',signal});if(saved)progress('Wezwanie do zapłaty jest gotowe.');
 }
+

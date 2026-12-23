@@ -161,8 +161,23 @@ export const projectEarnings=id=>request('/rest/v1/cf_earnings?select=id,my_amou
 export const projectEarningsHistory=id=>request('/rest/v1/rs_reopened_earnings_history?select=work_date,my_amount,reopened_at&project_id=eq.'+encodeURIComponent(id)+'&order=reopened_at.desc,earning_id.asc');
 
 export async function stageInvoices(id){
+ const owner=getSession()?.user?.id;
  const [bill,linked]=await Promise.all([request('/functions/v1/cleanfleet-bill',{method:'POST',body:JSON.stringify({action:'search',sourceApp:'robisie',sourceId:id})}),request('/rest/v1/rs_ksef_links?select=document&project_id=eq.'+encodeURIComponent(id))]);
- const rows=[...bill];for(const entry of linked){const row=entry.document;if(row.sourceReceipt)continue;if(!rows.some(x=>x.id===row.id||(x.ksef_number&&x.ksef_number===row.ksef_number)))rows.push(row);}return rows;
+ const current=()=>{if(getSession()?.user?.id!==owner)throw Error('Sesja zmieniła się.');};current();
+ const rows=[...bill],verified=new Map(),contains=row=>rows.some(x=>x.id===row.id||(x.ksef_number&&x.ksef_number===row.ksef_number));
+ for(const entry of linked){
+  const row=entry.document;if(row.sourceReceipt||contains(row))continue;
+  if(row.originKind==='sales'&&row.sourceBillId){
+   if(!verified.has(row.sourceBillId))verified.set(row.sourceBillId,await salesInvoice(row.sourceBillId));current();
+   const original=verified.get(row.sourceBillId),source=original.investment_link??original.payload?.source;
+   if(original.id!==row.sourceBillId||original.status!=='accepted'||original.ksef_number!==row.ksef_number)throw Error('Powiązanie faktury KSeF nie zgadza się z dokumentem w Billu. Odśwież przypisanie.');
+   // A historical KSeF link cannot override the current investment selected in Bill.
+   if(source?.app&&(source.app!=='robisie'||source.id!==id))continue;
+   const canonical={...original,originKind:'sales',externalKsef:true,sourceBillId:original.id,referenceOnly:row.referenceOnly===true};
+   if(!contains(canonical))rows.push(canonical);
+  }else rows.push(row);
+ }
+ return rows;
 }
 
 export const project=id=>request('/rest/v1/rs_projects?select=*&id=eq.'+encodeURIComponent(id)).then(rows=>rows[0]);

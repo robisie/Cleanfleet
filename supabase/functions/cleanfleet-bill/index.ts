@@ -1,4 +1,3 @@
-import {investmentBillList} from './investment-lists.js';
 import {fleetParty,fleetOptions,guardFleetPayload,fleetView,fleetPaymentEvidence,fleetWashGroups,fleetWithoutWashes} from './fleet.js';
 import {createArchiveService,acceptedBillMetadata} from './archive.js';
 import {gus,lookupWithFallback} from './gus.js';
@@ -429,7 +428,7 @@ Deno.serve(async req=>{
    if(saved.error?.code==='23505')saved=await db.from('bill_payment_evidence').update(values).eq('invoice_id',row.id).select('*').single();
    return json(checked(saved));
   }
-  if(body.action==='robisie-bill-list')return json(await investmentBillList(db,userId,body));
+  if(body.action==='robisie-bill-list'){const {investmentBillList}=await import('./investment-lists.js');return json(await investmentBillList(db,userId,body));}
   if(body.action==='bootstrap'){
    await reconcileVault(userId);
    const [invoices,parties,settings,counters,config,projects,companies,billing,payments,receipts,reminderDecisions,reminderSends]=await Promise.all([

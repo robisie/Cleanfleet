@@ -1,17 +1,17 @@
 import {openReceiptImport} from '../../bill/receipt-import.js?v=1.0.52';
 import * as Shopping from './shopping.js?v=1.0.130';
-import * as Completion from './completion.js?v=1.0.128';
-import * as PurchaseSettlement from './purchase-settlement.js?v=1.0.125';
-import * as PurchaseSettlementForm from './purchase-settlement-form.js?v=1.0.125';
-import * as PurchasePayments from './purchase-payments.js?v=1.0.125';
-import * as PurchasePaymentForm from './purchase-payment-form.js?v=1.0.125';
+import * as Completion from './completion.js?v=1.0.133';
+import * as PurchaseSettlement from './purchase-settlement.js?v=1.0.133';
+import * as PurchaseSettlementForm from './purchase-settlement-form.js?v=1.0.133';
+import * as PurchasePayments from './purchase-payments.js?v=1.0.133';
+import * as PurchasePaymentForm from './purchase-payment-form.js?v=1.0.133';
 import * as PurchaseItems from './purchase-items.js?v=1.0.90';
-import * as BI from './invoices.js?v=1.0.132';
+import * as BI from './invoices.js?v=1.0.133';
 import * as Auto from './autosave.js?v=1.0.80';
 import * as C from './core.js?v=1.0.127';
 import * as API from './api.js?v=1.0.131';
 import * as PDF from './pdf.js?v=1.0.130';
-const APP_VERSION='1.0.132';
+const APP_VERSION='1.0.133';
 const $=s=>document.querySelector(s), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let all=[],selected=null,view='dashboard',catalog=[],config=null,dirty=false,busy=false,lineFilter='',shopFilter=null,projectFilter='',projectSearch='',summarySort={key:'category',direction:1},summaryCategory='',mobileOpen=false,configBaseline=null;
 const openRoomGroups=new Set(),stageInvoiceCache=new Map(),stageInvoiceErrors=new Set(),projectEarningsCache=new Map(),projectEarningsHistoryCache=new Map();
@@ -336,7 +336,14 @@ async function invoiceUnpaidDialog(id,document){
  if(!row)throw Error('Nie znaleziono faktury. Odśwież listę.');
  const baseline=structuredClone(selected),preview=BI.paymentResetPreview(baseline.payload,row);
  if(!preview.paid){toast('Ta faktura nie ma zapisanej wpłaty.');return;}
- modal('Cofnij oznaczenie zapłaty — '+esc(row.number),`<p>Na tej fakturze potwierdzono <strong>${money(preview.paid)}</strong>. Po zatwierdzeniu „Otrzymano” przy fakturze wyniesie 0 zł. Faktura pozostanie przypisana do inwestycji.</p>${preview.allocationPaid?`<p>Cofnięte zostaną wpłaty wpisane bezpośrednio w rozliczeniu tej faktury: <strong>${money(preview.allocationPaid)}</strong>.</p>`:''}${preview.receipts.length?`<h3>Powiązane wpłaty</h3><p class="muted">Zaznacz wpłaty, które mają zostać cofnięte również z inwestycji. Niezaznaczone pozostaną jako samodzielne wpłaty, dostępne do ponownego powiązania.</p>${preview.receipts.map(receipt=>receipt.removable?`<label class="inline-check"><input type="checkbox" name="invoiceRemoveReceipt" value="${esc(receipt.id)}" ${receipt.generated?'checked':''}><span><strong>${money(receipt.amount)}</strong> · ${date(receipt.date)} · ${receipt.kind==='materials'?'Materiały':'Robocizna'}<br>${esc(receipt.note||'Wcześniej zapisana wpłata')}</span></label>`:`<p><strong>${money(receipt.amount)}</strong> · ${date(receipt.date)} · ${esc(receipt.note||'Wpłata przy zakupie')}<br><small>Wpłata przy zakupie pozostanie zapisana; odłączymy ją od faktury.</small></p>`).join('')}`:''}<p class="muted">Cofnięte wpłaty zostaną odłączone od zakupów, które rozliczały. Kwoty zakupów pozostaną bez zmian.</p>`,fd=>{
+ const purchases=BI.purchaseAssignments(baseline.payload,id);
+ if(purchases.length){
+  modal('Najpierw odepnij zakupy — '+esc(row.number),`<p>Nie można odznaczyć zapłaty, ponieważ ta faktura ma przypisane zakupy:</p>${table(['Sklep','Zakup / dokument','Rozliczono'],purchases.map(item=>`<tr><td>${esc(item.shop||'—')}</td><td>${esc(item.invoice||'')}<br>${esc(item.description||'Zakup')}</td><td>${money(item.amount)}</td></tr>`).join(''))}<p>Czy odpiąć te zakupy od faktury? Otrzymane pieniądze, koszty zakupów i ich pozostałe rozliczenia pozostaną zachowane. Faktura nadal będzie oznaczona jako zapłacona. Dopiero w kolejnym kroku będzie można cofnąć zapłatę.</p>`,()=>{
+   if(selected?.id!==baseline.id||selected.revision!==baseline.revision)throw Error('Inwestycja zmieniła się. Otwórz odpinanie ponownie.');
+   selected.payload=BI.detachInvoicePurchases(baseline.payload,id);markDirty();return 'Odpięto zakupy. Teraz możesz cofnąć zapłatę faktury.';
+  },null,'scroll-modal','Odepnij zakupy',async()=>{if(selected?.id===baseline.id)await invoiceUnpaidDialog(id);});return;
+ }
+ modal('Cofnij oznaczenie zapłaty — '+esc(row.number),`<p>Na tej fakturze potwierdzono <strong>${money(preview.paid)}</strong>. Po zatwierdzeniu „Otrzymano” przy fakturze wyniesie 0 zł. Faktura pozostanie przypisana do inwestycji.</p>${preview.allocationPaid?`<p>Cofnięte zostaną wpłaty wpisane bezpośrednio w rozliczeniu tej faktury: <strong>${money(preview.allocationPaid)}</strong>.</p>`:''}${preview.receipts.length?`<h3>Powiązane wpłaty</h3><p class="muted">Zaznacz wpłaty, które mają zostać cofnięte również z inwestycji. Niezaznaczone pozostaną jako samodzielne wpłaty, dostępne do ponownego powiązania.</p>${preview.receipts.map(receipt=>receipt.removable?`<label class="inline-check"><input type="checkbox" name="invoiceRemoveReceipt" value="${esc(receipt.id)}" ${receipt.generated?'checked':''}><span><strong>${money(receipt.amount)}</strong> · ${date(receipt.date)} · ${receipt.kind==='materials'?'Materiały':'Robocizna'}<br>${esc(receipt.note||'Wcześniej zapisana wpłata')}</span></label>`:`<p><strong>${money(receipt.amount)}</strong> · ${date(receipt.date)} · ${esc(receipt.note||'Wpłata przy zakupie')}<br><small>Wpłata przy zakupie pozostanie zapisana; odłączymy ją od faktury.</small></p>`).join('')}`:''}<p class="muted">Faktura nie ma już przypisanych zakupów. Cofnięcie zapłaty nie zmieni kosztów inwestycji.</p>`,fd=>{
   if(selected?.id!==baseline.id||selected.revision!==baseline.revision)throw Error('Inwestycja zmieniła się. Otwórz cofanie zapłaty ponownie.');
   selected.payload=BI.clearPaid(baseline.payload,row,{removeReceiptIds:fd.getAll('invoiceRemoveReceipt')});markDirty();return 'Cofnięto oznaczenie faktury '+row.number+' jako zapłaconej.';
  },null,'scroll-modal','Cofnij zapłatę');
@@ -351,8 +358,10 @@ async function invoiceDialog(id){
  const allocationTable=rows=>table(['Należność','Pozostało','Kwota z faktury','Otrzymano'],rows.map(r=>r.html).join(''));
  const materials=allocationRows.filter(r=>r.target.kind==='purchase'),advances=allocationRows.filter(r=>r.target.kind==='materials'),stages=allocationRows.filter(r=>r.target.kind==='stage'),wholeWork=allocationRows.filter(r=>r.target.kind==='work');
  const sections=`<section class="invoice-allocation-section allocation-materials" aria-labelledby="allocation-materials-title"><div class="toolbar"><h3 id="allocation-materials-title">Materiały</h3><button type="button" id="invoice-materials">Przypisz pozostałe materiały</button></div>${allocationTable(materials)}<h4>Zaliczka na przyszłe zakupy</h4><p class="muted small">Wpływ na materiały bez wskazywania konkretnego zakupu. Zwiększa zaliczki tylko raz. Wcześniej zapisaną zaliczkę zaznacz powyżej zamiast wpisywać ją ponownie.</p>${allocationTable(advances)}</section><section class="invoice-allocation-section allocation-work" aria-labelledby="allocation-work-title"><h3 id="allocation-work-title">Robocizna</h3><p class="muted small">Rozliczenie etapów prac</p>${allocationTable(stages)}<div class="allocation-whole-work"><h4>Rozliczenie całości robocizny</h4><p class="muted small">Pozostała kwota za wszystkie prace — zamiast przypisania jej do poszczególnych etapów.</p>${allocationTable(wholeWork)}</div></section>`;
- modal('Rozliczenie faktury '+esc(row.number),`<p>Kwota faktury: <strong>${money(BI.amount(row))}</strong>. W kolumnie „Otrzymano” wpisz łączną kwotę dotychczasowej wpłaty na daną należność.</p>${input('invoiceDate','Data wpływu',record?.date||C.today(),'date','required')}<div class="actions"><button type="button" id="invoice-full-paid">Otrzymano całą przypisaną kwotę</button></div>${earlierSection}<p class="muted">Poniżej wpisujesz tylko dodatkowe kwoty z faktury, poza zaznaczonymi wcześniejszymi wpłatami.</p>${sections}<p class="muted">Kwota przypisana może obejmować kilka należności. Przy częściowej wpłacie wskaż, które z nich opłacono. Wyzerowanie kwot cofa wyłącznie rozliczenie tej faktury.</p>`,fd=>{
+ modal('Rozliczenie faktury '+esc(row.number),`<p>Kwota faktury: <strong>${money(BI.amount(row))}</strong>. W kolumnie „Otrzymano” wpisz łączną kwotę dotychczasowej wpłaty na daną należność.</p>${input('invoiceDate','Data wpływu',record?.date||C.today(),'date','required')}<div class="actions"><button type="button" id="invoice-full-paid">Otrzymano całą przypisaną kwotę</button></div>${earlierSection}<p class="muted">Poniżej wpisujesz tylko dodatkowe kwoty z faktury, poza zaznaczonymi wcześniejszymi wpłatami.</p>${sections}<p class="muted">Kwota przypisana może obejmować kilka należności. Zakupy można rozliczyć wyłącznie zapłaconą fakturą. Przed cofnięciem zapłaty odepnij przypisane zakupy. Zmiana istniejących przypisań wymaga potwierdzenia.</p>`,fd=>{
   const next=BI.apply(p(),row,targets.map((t,i)=>({key:t.key,amount:C.number(fd.get('assign-'+i)),paid:C.number(fd.get('received-'+i))})),fd.get('invoiceDate'),fd.getAll('existingReceipt'));
+  const previous=(p().invoiceSettlements||[]).find(r=>r.id===id),updated=(next.invoiceSettlements||[]).find(r=>r.id===id);
+  if(previous&&(BI.assigned(previous)>0||BI.paid(previous)>0)&&JSON.stringify(previous)!==JSON.stringify(updated)&&!confirm('Ta faktura ma już przypisane wpłaty lub należności. Zastosować zmiany jej rozliczenia?'))throw Error('Nie zmieniono rozliczenia faktury.');
   selected.payload=next;markDirty();
  },null,'scroll-modal invoice-allocation-modal');
  $('#invoice-materials').onclick=()=>{const checked=new Set(new FormData($('#modal-form')).getAll('existingReceipt')),used=earlier.filter(r=>checked.has(r.id)).reduce((s,r)=>s+C.number(r.amount),0);let room=Math.max(0,BI.amount(row)-used-targets.reduce((s,t,i)=>s+(t.kind==='purchase'?0:C.number($('#f-assign-'+i).value)),0));targets.forEach((t,i)=>{if(t.kind==='purchase'){const value=Math.min(room,t.remaining);$('#f-assign-'+i).value=C.round(value);room=C.round(room-value);}});};
@@ -370,6 +379,8 @@ function receiptActions(row){
  return source+(manual.length?`<details><summary>Edytuj / usuń wpłaty (${manual.length})</summary>${manual.map(r=>`<p>${date(r.date)} · ${money(r.amount)}</p>${buttons(r)}`).join('')}</details>`:'');
 }
 function changeReceipt(id,replacement){
+ const linked=(p().purchases||[]).some(item=>C.number(item.receiptPayments?.[id])>0)||(p().invoiceSettlements||[]).some(record=>(record.existingReceipts||[]).some(r=>r.id===id));
+ if(linked&&!confirm('Ta wpłata ma przypisane rozliczenia zakupów lub faktury. '+(replacement?'Zmienić':'Usunąć')+' powiązaną wpłatę?'))return null;
  try{return BI.changeReceipt(p(),id,replacement);}catch(error){
   if(error.code!=='RS_RECEIPT_LINKS')throw error;
   if(!confirm('Ta wpłata jest powiązana z zakupami lub fakturą. '+(replacement?'Zmiana':'Usunięcie')+' wymaga odłączenia jej rozliczeń. Kontynuować? Kwoty pozostałe do rozliczenia zostaną przeliczone.'))return null;
@@ -722,7 +733,9 @@ async function purchaseDialog(id){
   const changed=!!selection;
   const item={...x,...entered,shop,amount,charge};
   if(changed){item.description=selection.description||x.description;item.invoiceItems=selection.items;item.selectedKsefRows=selection.indices;item.selectedKsefQuantities=selection.entries;item.allocatedInvoiceAmount=selection.total;item.invoiceGrossAmount=ksef.preview.gross;}
-  const next=PurchasePayments.apply(p(),item,paymentForm.read(),salesDocuments);await rememberShop(shop);
+  const next=PurchasePayments.apply(p(),item,paymentForm.read(),salesDocuments),previousSources=id?PurchasePayments.rows(p(),x):[],nextSources=PurchasePayments.rows(next,next.purchases.find(r=>r.id===item.id));
+  if(previousSources.length&&(JSON.stringify(previousSources)!==JSON.stringify(nextSources)||changed&&JSON.stringify(x.selectedKsefQuantities)!==JSON.stringify(selection.entries))&&!confirm('Ten zakup ma już przypisane wpłaty lub faktury sprzedażowe. Zmienić jego powiązania i rozliczenie?'))throw Error('Nie zmieniono rozliczenia zakupu.');
+  await rememberShop(shop);
   if(changed){
    await writes.run(async()=>{const result=await API.savePurchaseAllocation(selected,next,ksef.link,selection.entries,ksef.xml),row=Array.isArray(result)?result[0]:result;selected=structuredClone(row);all=all.map(r=>r.id===row.id?structuredClone(row):r);projectDirty=false;saveError='';drafts.remove('project:'+row.id);updateSaveState();});
   }else{selected.payload=next;markDirty();}

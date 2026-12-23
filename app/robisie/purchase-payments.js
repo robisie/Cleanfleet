@@ -1,7 +1,8 @@
 import * as C from './core.js?v=1.0.127';
-import * as I from './invoices.js?v=1.0.125';
+import * as I from './invoices.js?v=1.0.133';
 
 export const eligible=row=>!!row?.number&&row.status!=='draft'&&row.originKind!=='purchases'&&!row.referenceOnly&&!row.payload?.correction&&row.payload?.currency==='PLN';
+export const paidInvoice=(project,row)=>eligible(row)&&I.isFullyPaid(project,row);
 export function rows(project,item){
  const result=[];
  if(item.paidAmount!=null&&item.paid&&C.number(item.paidAmount)>0)result.push({source:'cash',amount:C.number(item.paidAmount),date:item.paidDate||item.date||C.today()});
@@ -15,7 +16,7 @@ export function rows(project,item){
  return result;
 }
 export function advances(project,itemId){
- return (project.receipts||[]).filter(r=>(r.kind==='materials'||project.mixedSettlement&&r.kind==='work')&&C.number(r.amount)>0).map(r=>({...r,available:C.round(C.number(r.amount)-(project.purchases||[]).filter(x=>x.id!==itemId).reduce((s,x)=>s+C.number(x.receiptPayments?.[r.id]),0))})).filter(r=>r.available>0);
+ return (project.receipts||[]).filter(r=>{const invoice=(project.invoiceSettlements||[]).find(i=>(i.existingReceipts||[]).some(x=>x.id===r.id));return !invoice||I.paid(invoice)>=invoice.total;}).filter(r=>(r.kind==='materials'||project.mixedSettlement&&r.kind==='work')&&C.number(r.amount)>0).map(r=>({...r,available:C.round(C.number(r.amount)-(project.purchases||[]).filter(x=>x.id!==itemId).reduce((s,x)=>s+C.number(x.receiptPayments?.[r.id]),0))})).filter(r=>r.available>0);
 }
 export function apply(project,candidate,choice,invoices){
  const p=structuredClone(project),old=p.purchases.find(x=>x.id===candidate.id),charge=C.round(candidate.charge),seen=new Set();
@@ -62,7 +63,7 @@ export function apply(project,candidate,choice,invoices){
  p.invoiceSettlements||=[];
  for(const id of ids){
   const source=invoices.find(r=>r.id===id),row=wanted.get(id);
-  if(row&&!eligible(source))throw Error('Wybierz fakturę sprzedażową tej inwestycji w PLN.');
+  if(row&&!paidInvoice(project,source))throw Error('Wybierz fakturę sprzedażową tej inwestycji oznaczoną jako zapłacona.');
   let record=p.invoiceSettlements.find(r=>r.id===id);
   if(!record){record={id,number:source.number,total:I.amount(source),date:row.date,allocations:[],existingReceipts:[]};p.invoiceSettlements.push(record);}
   const previous=(record.allocations||[]).find(a=>a.kind==='purchase'&&a.id===item.id),before=C.number(previous?.paid);let desired=C.round(row?.amount||0);
@@ -84,3 +85,4 @@ export function apply(project,candidate,choice,invoices){
  }
  return I.refreshReceiptLinks(p);
 }
+

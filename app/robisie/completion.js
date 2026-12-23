@@ -1,7 +1,7 @@
 import * as C from './core.js?v=1.0.127';
-import * as I from './invoices.js?v=1.0.125';
-import * as B from './purchase-settlement.js?v=1.0.68';
-import {eligible} from './purchase-payments.js?v=1.0.125';
+import * as I from './invoices.js?v=1.0.133';
+import * as B from './purchase-settlement.js?v=1.0.133';
+import {eligible} from './purchase-payments.js?v=1.0.133';
 const cents=value=>Math.round(C.number(value)*100);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -34,7 +34,7 @@ export function invoiceSummaries(project,documents){
  return documents.filter(eligible).filter(d=>{if(seen.has(d.id))return false;seen.add(d.id);return true;}).map(d=>{
   const record=(project.invoiceSettlements||[]).find(r=>r.id===d.id),total=cents(I.amount(d)),received=cents(I.paid(record));
   const work=(record?.allocations||[]).filter(a=>a.kind==='work'||a.kind==='stage').reduce((s,a)=>s+cents(a.paid),0)+(record?.existingReceipts||[]).filter(r=>r.kind==='work').reduce((s,r)=>s+cents(r.amount),0);
-  const available=cents(sources.find(s=>s.key==='invoice:'+d.id)?.available),materials=Math.max(0,received-work-available),used=materials+work;
+  const available=cents(sources.find(s=>s.key==='invoice:'+d.id)?.available),materials=cents(I.purchaseAssignments(project,d.id).reduce((sum,item)=>sum+item.amount,0)),used=materials+work;
   return {id:d.id,number:d.number,total:total/100,received:received/100,materials:materials/100,work:work/100,available:available/100,remaining:Math.max(0,total-used)/100,unpaid:Math.max(0,total-received)/100};
  });
 }
@@ -90,3 +90,4 @@ export function markup(project,documents=[]){
  <div class="actions"><a class="button" data-action="stage-invoice" href="/bill/?new=1&amp;brand=robisie&amp;source=${encodeURIComponent(project.id||'')}" target="_blank" rel="noopener">Wystaw fakturę w Bill</a>${action('completion-refresh','Odśwież rozliczenie')}</div></section>
  <section class="completion-total" aria-live="polite"><h3>Podsumowanie zamknięcia</h3>${row('Łącznie do dopłaty',s.due)}${row('Łącznie do zwrotu',s.refund)}<div class="actions">${action('completion-settle-all','Uregulowano całość',s.due<=0&&s.unallocated<=0?'disabled class="primary"':'class="primary"')}${s.zeroed?action('completion-zero-undo','Cofnij rozliczenie na 0'):action('completion-zero','Rozlicz na 0',s.open?'class="primary"':'disabled')}</div>${s.zeroed?`<p class="positive">Rozliczono na 0 dnia ${esc(s.adjustment.date)}. Nie zapisano wpłaty, zwrotu ani zmiany faktury. Nieprzypisane zakupy przed korektą: ${C.money(s.adjustment.unallocated)}.</p>`:s.stale?'<p class="notice">Kwoty zmieniły się po rozliczeniu na 0. Sprawdź saldo ponownie.</p>':''}<p class="muted">„Rozlicz na 0” zamyka różnicę wewnętrzną bez księgowania wpłaty ani zwrotu. Rozlicz zakupy i wykonaną robociznę jednym zapisem. Najpierw wykorzystamy dostępne wpłaty, a brakującą kwotę pokażemy do potwierdzenia jako nowy wpływ. Saldo materiałów i robocizny pozostaje osobne. Nadwyżka w jednej części nie rozlicza automatycznie drugiej.</p>${s.open?'<p class="notice">Możesz zakończyć inwestycję z otwartym rozliczeniem. Zachowa oznaczenie „Do rozliczenia”.</p>':'<p class="positive">Materiały i robocizna są rozliczone.</p>'}<p>Po zakończeniu pojawi się pytanie o dodanie robocizny do Moich zarobków.</p></section>`;
 }
+

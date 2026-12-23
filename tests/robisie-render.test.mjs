@@ -316,9 +316,9 @@ test('wszystkie moduły renderują dane inwestycji i wspólne numery dokumentów
  assert.ok(confirmation.includes(row.contract_number)&&confirmation.includes(row.payload.name));
  confirmDelete=true;deleteFails=true;await assert.rejects(module.namespace.testDelete('p'),/Brak połączenia/);assert.equal(module.namespace.testProjects().length,1);
  deleteFails=false;await module.namespace.testDelete('p');assert.equal(module.namespace.testProjects().length,0);assert.equal(deletions.at(-1).revision,1);
- const receivedInvoice={id:'sales',number:'A10/10/2026',status:'issued',payload:{currency:'PLN',lines:[{qty:'1',price:'100.00'}]}};
+ const receivedInvoice={id:'sales',number:'A10/10/2026',status:'issued',payload:{currency:'PLN',lines:[{qty:'1',price:'90.00'}]}};
  const settledRow=structuredClone(row);settledRow.payload.purchases[0].paidAmount=20;
- settledRow.payload=BI.apply(settledRow.payload,receivedInvoice,[{key:'purchase:x',amount:80,paid:30}],'2026-10-20');
+ settledRow.payload=BI.apply(settledRow.payload,receivedInvoice,[{key:'purchase:x',amount:30,paid:30},{key:'materials:advance',amount:60,paid:60}],'2026-10-20');
  module.namespace.testRender(settledRow,structuredClone(shared));
  const invoiceView=module.namespace.testStageInvoices([receivedInvoice,{id:'cost',number:'COST-01',status:'issued',originKind:'purchases',ksef_number:'cost-source',payload:{currency:'PLN',lines:[{qty:'1',price:'100.00'}]}}]);
  assert.ok(invoiceView.includes('Faktury sprzedażowe i wpłaty inwestora'));
@@ -361,3 +361,4 @@ test('wszystkie moduły renderują dane inwestycji i wspólne numery dokumentów
 
 
 });
+

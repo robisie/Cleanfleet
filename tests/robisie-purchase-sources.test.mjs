@@ -17,7 +17,7 @@ test('cash full, partial and corrections are idempotent and separate cost from r
  assert.throws(()=>apply(partial,'full',[{source:'cash',amount:500,date}]),/Suma wpłat/);
 });
 test('purchase can be paid by several sales invoices and cash without duplicating invoice receipts',()=>{
- const p=project(),docs=[invoice('a','500'),invoice('b','500')];
+ const docs=[invoice('a','400'),invoice('b','500')];let p=project();for(const doc of docs)p=I.markPaid(p,doc,{amount:I.amount(doc),date,kind:'materials'});
  const rows=[{source:'cash',amount:100,date},{source:'invoice',id:'a',amount:400,date},{source:'invoice',id:'b',amount:500,date}];
  const next=apply(p,'full',rows,docs);assert.equal(C.purchasePayment(next.purchases[0]).paid,1000);assert.equal(C.purchaseTotals(next).advances,1000);assert.equal(C.totals(next).paid,0);
  assert.equal(C.effectiveReceipts(next).length,3);assert.equal(I.paid(next.invoiceSettlements[0]),400);
@@ -37,10 +37,10 @@ test('reuse prior advances and protect them from overspending, changing purpose 
 });
 test('reuse an invoiced advance without a second inflow; preserve other purchase and work allocations',()=>{
  let p=project();p.purchases.push({id:'other',amount:100,charge:100,paid:false,paidAmount:0});p.works=[{qty:1,price:2000,done:true}];
- p=I.apply(p,invoice('fv','2000'),[{key:'materials:advance',amount:1000,paid:1000},{key:'purchase:other',amount:100,paid:100},{key:'work:all',amount:200,paid:200}],date);
- const next=apply(p,'full',[{source:'invoice',id:'fv',amount:1000,date}],[invoice('fv','2000')]);
+ p=I.apply(p,invoice('fv','1300'),[{key:'materials:advance',amount:1000,paid:1000},{key:'purchase:other',amount:100,paid:100},{key:'work:all',amount:200,paid:200}],date);
+ const next=apply(p,'full',[{source:'invoice',id:'fv',amount:1000,date}],[invoice('fv','1300')]);
  assert.equal(C.purchaseTotals(next).advances,1100);assert.equal(C.purchaseTotals(next).outstanding,0);assert.equal(C.totals(next).paid,200);assert.equal(I.paid(next.invoiceSettlements[0]),1300);
- const released=apply(next,'unpaid',[],[invoice('fv','2000')]);assert.equal(C.purchaseTotals(released).advances,1100);assert.equal(C.purchasePayment(released.purchases[0]).paid,0);
+ const released=apply(next,'unpaid',[],[invoice('fv','1300')]);assert.equal(C.purchaseTotals(released).advances,1100);assert.equal(C.purchasePayment(released.purchases[0]).paid,0);
  assert.equal(I.paid(released.invoiceSettlements[0]),1300);
 });
 test('an earlier receipt linked to a sales invoice is still counted once when assigned to the purchase',()=>{
@@ -63,4 +63,15 @@ test('unchanged legacy and modern sources remain unchanged during a description 
  assert.equal(next.purchases[0].paidAmount,undefined);assert.equal(C.purchaseTotals(next).advances,0);assert.equal(C.purchaseTotals(next).charged,120);
  const modern=project();modern.purchases[0].paid=true;modern.purchases[0].paidAmount=1000;
  assert.throws(()=>P.apply(modern,{...modern.purchases[0],amount:100,charge:100},{unchanged:true,state:'full',rows:[]},[]),/nie pokrywają/);
+});
+
+test('single purchase settlement rejects unpaid or partially paid invoices, including their receipts as advances',()=>{
+ let p=project();const doc=invoice();assert.throws(()=>apply(p,'partial',[{source:'invoice',id:'fv',amount:100,date}]),/zapłacona/);
+ p=I.markPaid(p,doc,{amount:400,date,kind:'materials'});const receipt=p.receipts[0];assert.throws(()=>apply(p,'partial',[{source:'invoice',id:'fv',amount:400,date}]),/zapłacona/);assert.throws(()=>apply(p,'partial',[{source:'advance',id:receipt.id,amount:400,date}]),/zaliczka/);
+ const paid=I.markPaid(p,doc,{amount:600,date,kind:'materials'}),next=apply(paid,'full',[{source:'invoice',id:'fv',amount:1000,date}]);assert.equal(C.purchasePayment(next.purchases[0]).paid,1000);assert.equal(C.purchaseTotals(next).advances,1000);assert.equal(I.paid(next.invoiceSettlements[0]),1000);
+});
+test('partial invoice confirmation does not automatically settle its planned purchases',()=>{
+ const p=project();p.invoiceSettlements=[{id:'fv',number:'FV fv',total:1000,allocations:[{key:'purchase:m',kind:'purchase',id:'m',amount:1000,paid:0}],existingReceipts:[]}];
+ const partial=I.markPaid(p,invoice(),{amount:400,date,kind:'materials'});assert.equal(I.paid(partial.invoiceSettlements[0]),400);assert.equal(C.purchasePayment(partial.purchases[0]).paid,0);assert.equal(C.purchaseTotals(partial).advances,400);
+ assert.throws(()=>I.apply(project(),invoice(),[{key:'purchase:m',amount:400,paid:400}],date),/zapłacona/);
 });

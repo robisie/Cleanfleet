@@ -127,7 +127,7 @@ test('missing money is split across unpaid invoice balances and purposes without
 });
 test('unpaid invoice amount and available already-received money are separate',()=>{
  const p=C.newProject('A','B');p.receipts=[{id:'a',kind:'materials',amount:100}];p.invoiceSettlements=[{id:'FV',total:500,allocations:[],existingReceipts:[{id:'a',kind:'materials',amount:100}]}];
- const row=Completion.invoiceSummaries(p,[sale('FV',500)])[0];assert.equal(row.remaining,500);assert.equal(row.unpaid,400);assert.equal(row.available,100);
+ const row=Completion.invoiceSummaries(p,[sale('FV',500)])[0];assert.equal(row.remaining,500);assert.equal(row.unpaid,400);assert.equal(row.available,0);assert.equal(row.materials,0);
 });
 test('invoice pools and legacy paid allocations remain intact, refunds are not silently marked returned',()=>{
  const p=C.newProject('A','B');p.purchases=[{id:'p',amount:100,charge:100,paidAmount:0}];p.invoiceSettlements=[{id:'FV',number:'FV',total:150,date:'2026-10-01',allocations:[{key:'materials:advance',kind:'materials',id:'advance',amount:150,paid:150}],existingReceipts:[]}];
@@ -173,3 +173,4 @@ test('zero settlement is saved in one revision and can be undone in completion v
   await ui.click('completion-zero-undo');assert.equal(db.revision,3);assert.equal(Completion.summary(db.payload).open,true);assert.deepEqual(db.payload.receipts,original);
  }finally{ui.close();}
 });
+

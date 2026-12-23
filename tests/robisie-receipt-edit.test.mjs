@@ -43,12 +43,12 @@ test('receipt can be edited, deleted directly, and remains deleted after reopeni
  }finally{ui.close();}
  const reopened=await open(db);try{assert.equal(reopened.app.data().payload.receipts.length,0);assert.doesNotMatch(reopened.node('#app').innerHTML,/data-action="receipt-edit"/);}finally{reopened.close();}
 });
-test('invoice-linked manual receipts expose edit/delete; confirmed reduction detaches allocations atomically',async()=>{
+test('invoice-linked receipt reduction is blocked until purchases have been explicitly detached',async()=>{
  const db=fixture();db.payload.purchases[0].receiptPayments={a:900};db.payload.invoiceSettlements=[{id:'fv',number:'FV',total:1000,allocations:[],existingReceipts:[{id:'a',amount:1000,kind:'materials'}]}];
  const ui=await open(db);try{
   assert.match(ui.node('#app').innerHTML,/Edytuj \/ usuń wpłaty/);
   await ui.click('receipt-edit','a');ui.accept(false);await ui.submit({amount:'500',date:'2026-10-12',kind:'materials',note:''});assert.equal(db.payload.receipts[0].amount,1000);
-  ui.accept(true);await ui.submit({amount:'500',date:'2026-10-12',kind:'materials',note:''});assert.equal(db.payload.receipts[0].amount,500);assert.equal(db.payload.purchases[0].receiptPayments,undefined);assert.equal(db.payload.invoiceSettlements[0].existingReceipts.length,0);assert.equal(C.purchaseTotals(db.payload).advances,500);
+  ui.accept(true);await ui.submit({amount:'500',date:'2026-10-12',kind:'materials',note:''});assert.equal(db.payload.receipts[0].amount,1000);assert.equal(db.payload.purchases[0].receiptPayments.a,900);db.payload=BI.detachInvoicePurchases(db.payload,'fv');ui.app.setup(db);await ui.click('receipt-edit','a');await ui.submit({amount:'500',date:'2026-10-12',kind:'materials',note:''});assert.equal(db.payload.receipts[0].amount,500);assert.equal(db.payload.purchases[0].receiptPayments,undefined);assert.equal(db.payload.invoiceSettlements[0].existingReceipts.length,1);assert.equal(BI.paid(db.payload.invoiceSettlements[0]),500);assert.equal(C.purchaseTotals(db.payload).advances,500);
  }finally{ui.close();}
 });
 test('historical receipts with unknown dates can be corrected and removed in their dialog',async()=>{

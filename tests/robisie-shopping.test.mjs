@@ -88,3 +88,21 @@ test('shopping PDF carries the description, product URL, estimate and missing-pr
  assert.match(html,/Niepełna wycena — liczba pozycji bez ceny: 1/);
  assert.match(html,/Cena jedn\./);
 });
+
+
+test('explicit shopping allocation accepts manual units, quantities and amounts without changing financial costs',()=>{
+ let project=add({purchases:[purchase()]},10,{unit:'m²'});const before=C.totals(project),source=S.purchaseLines(project)[0];
+ project=S.link(project,'item-0',source.key,6,{unit:'m²',amount:135.5});
+ assert.equal(S.rows(project)[0].state,'partial');assert.equal(S.rows(project)[0].remaining,4);assert.equal(S.rows(project)[0].amount,135.5);
+ project=S.link(project,'item-0',source.key,7,{unit:'m²',amount:200});
+ assert.equal(S.rows(project)[0].state,'bought');assert.equal(S.rows(project)[0].amount,335.5);assert.equal(S.rows(project)[0].invalid,false);
+ project.purchases[0].invoiceItems[0].quantity=1;project.purchases[0].invoiceItems[0].unit='opak.';
+ assert.equal(S.rows(project)[0].state,'bought');assert.equal(S.rows(project)[0].invalid,false);
+ assert.deepEqual(C.totals(project),before);assert.equal(project.purchases.length,1);
+ project=JSON.parse(JSON.stringify(project));assert.equal(S.rows(project)[0].amount,335.5);
+});
+test('manual reference does not invalidate previously stored source-based allocations',()=>{
+ let project=add({purchases:[purchase()]},6);project=add(project,20);const source=S.purchaseLines(project)[0];project=S.link(project,'item-0',source.key,6);project=S.link(project,'item-1',source.key,20,{unit:'m²',amount:900});
+ assert.equal(S.rows(project)[0].invalid,false);assert.equal(S.rows(project)[0].amount,60);assert.equal(S.rows(project)[1].invalid,false);
+ for(const allocation of [{unit:'',amount:5},{unit:'m',amount:-1},{unit:'m',amount:1.999}])assert.throws(()=>S.link(project,'item-1',source.key,1,allocation));
+});

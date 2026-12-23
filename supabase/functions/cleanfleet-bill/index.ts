@@ -1,3 +1,4 @@
+import {investmentBillList} from './investment-lists.js';
 import {fleetParty,fleetOptions,guardFleetPayload,fleetView,fleetPaymentEvidence,fleetWashGroups,fleetWithoutWashes} from './fleet.js';
 import {createArchiveService,acceptedBillMetadata} from './archive.js';
 import {gus,lookupWithFallback} from './gus.js';
@@ -428,6 +429,7 @@ Deno.serve(async req=>{
    if(saved.error?.code==='23505')saved=await db.from('bill_payment_evidence').update(values).eq('invoice_id',row.id).select('*').single();
    return json(checked(saved));
   }
+  if(body.action==='robisie-bill-list')return json(await investmentBillList(db,userId,body));
   if(body.action==='bootstrap'){
    await reconcileVault(userId);
    const [invoices,parties,settings,counters,config,projects,companies,billing,payments,receipts,reminderDecisions,reminderSends]=await Promise.all([
@@ -619,3 +621,4 @@ Deno.serve(async req=>{
   return json({error:'Nieznana operacja.'},400);
  }catch(e){return json({error:String(e.message||'Nie udało się wykonać operacji.').slice(0,2000),retryable:e.retryable===true,retryAfter:e.retryAfter||0},[429,500,502,503,504].includes(e.status)?e.status:400);}
 });
+

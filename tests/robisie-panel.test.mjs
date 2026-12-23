@@ -18,7 +18,7 @@ async function setup(){
  const module=new vm.SourceTextModule(source+`
  export function setPanel(row,documents=[]){all=[structuredClone(row)];selected=structuredClone(row);config={payload:{catalog:[],company:{}},revision:1};configBaseline=structuredClone(config);view='overview';dirty=projectDirty=settingsDirty=false;stageInvoiceCache.clear();if(documents.length)stageInvoiceCache.set(row.id,documents);render();}
  export const panelState=()=>({selected,view});export {overviewTasks,overviewEvents,loadStageInvoices};
- export function stubActions(push){purchaseDialog=async id=>push(['purchase',id]);receiptDialog=id=>push(['receipt',id]);settlePurchasesDialog=async()=>push(['settle']);completionDialog=async()=>push(['finish']);pdfDialog=()=>push(['pdf']);journalDialog=id=>push(['journal',id]);tripDialog=id=>push(['trip',id]);settlementDialog=async()=>push(['settlement']);}
+ export function stubActions(push){purchaseSourceDialog=()=>push(['purchase']);addPaymentDialog=async()=>push(['receipt']);purchaseDialog=async id=>push(['purchase',id]);receiptDialog=id=>push(['receipt',id]);settlePurchasesDialog=async()=>push(['settle']);completionDialog=async()=>push(['finish']);pdfDialog=()=>push(['pdf']);journalDialog=id=>push(['journal',id]);tripDialog=id=>push(['trip',id]);settlementDialog=async()=>push(['settlement']);}
  `,{context});
  await module.link(spec=>{const values=spec.includes('receipt-import.js')?ReceiptImport:spec.includes('shopping.js')?Shopping:spec.includes('core.js')?C:spec.includes('autosave')?Auto:spec.includes('invoices.js')?BI:spec.includes('completion.js')?Completion:spec.includes('api.js')?api:{};return new vm.SyntheticModule(Object.keys(values),function(){for(const [key,value]of Object.entries(values))this.setExport(key,value);},{context});});await module.evaluate();await new Promise(resolve=>setImmediate(resolve));module.namespace.stubActions(value=>calls.push(value));
  const row={id:'project',contract_number:'UUR-RS/2026/10/001',revision:1,payload:C.newProject('Test','Inwestor')};
@@ -42,3 +42,4 @@ test('late invoice refresh cannot replace the panel of another investment',async
  const other={...row,id:'other',payload:{...row.payload,name:'Druga inwestycja'}};n.setPanel(other);release([{id:'late',number:'NIE-TA-FAKTURA',payload:{issueDate:'2026-10-23',currency:'PLN',lines:[]}}]);await pending;
  assert.equal(n.panelState().selected.id,'other');assert.doesNotMatch(node('#app').innerHTML,/NIE-TA-FAKTURA/);
 });
+

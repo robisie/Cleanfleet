@@ -1,4 +1,4 @@
-import * as Shopping from './shopping.js?v=1.0.114';
+import * as Shopping from './shopping.js?v=1.0.130';
 import * as C from './core.js?v=1.0.127';
 
 const layoutUrl=new URL('./pdf-layout.js?v=1.0.114',import.meta.url).href;
@@ -106,3 +106,4 @@ export function buildDocument(project,settings,{modules=DEFAULT_MODULES,logoUrl=
  <main id="pdf-preview" aria-label="Podgląd stron A4" data-html2canvas-ignore></main><div id="pdf-stage" aria-hidden="true">${chosen.map(([key,label])=>`<section class="section" data-module="${key}"><header class="document-header"><img src="${esc(logoUrl)}" width="719" height="297" alt="Robisię"><div class="heading"><h1>${esc(label)}</h1><div class="number">${esc(identifier(key,project,offer))}</div></div></header>${key==='data'||key==='contract'?'':`<div class="context"><p><strong>${esc(p.name)}</strong></p><p>${esc(p.investor)} · ${esc(p.address||'Adres do uzupełnienia')}</p><p>Umowa: ${esc(project.contract_number)}</p></div>`}${body(key,project,settings,offer,modules)}</section>`).join('')}</div>
  <script>document.addEventListener('DOMContentLoaded',()=>import(${JSON.stringify(layoutUrl)}).then(module=>module.preparePreview()).catch(()=>{document.getElementById('pdf-status').textContent='Nie udało się otworzyć podglądu PDF. Zamknij podgląd i spróbuj ponownie.';}));</script></body></html>`;
 }
+

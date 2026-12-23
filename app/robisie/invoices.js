@@ -6,7 +6,7 @@ export const paid=record=>C.round((record?.allocations||[]).reduce((s,a)=>s+C.nu
 export const assigned=record=>C.round((record?.allocations||[]).reduce((s,a)=>s+C.number(a.amount),0)+linkedPaid(record));
 // A quick payment records actual money once. Planned allocations are replaced
 // with dated receipts, so previous payment dates and purchase sources survive.
-export function markPaid(project,row,{amount:received,date,kind='materials',receiptIds=[]}){
+export function markPaid(project,row,{amount:received,date,kind='materials',receiptIds=[],method='transfer',stageId='',note='',purposeOnly=false}){
  if(!row?.number||row.status==='draft'||row.originKind==='purchases'||row.referenceOnly||row.payload?.correction||row.payload?.currency!=='PLN')throw Error('Wybierz wystawioną fakturę sprzedażową w PLN.');
  const value=Number(received),total=amount(row);if(!Number.isFinite(value)||value<0||!['materials','work'].includes(kind))throw Error('Podaj prawidłową kwotę i cel wpłaty.');
  if(value>0&&!/^\d{4}-\d{2}-\d{2}$/.test(date||''))throw Error('Podaj datę wpływu.');
@@ -23,14 +23,14 @@ export function markPaid(project,row,{amount:received,date,kind='materials',rece
  const link=r=>{makeRoom(r.amount);record.existingReceipts.push({id:r.id,amount:C.round(r.amount),date:r.date||'',kind:r.kind});};
  for(const receipt of selected)link(receipt);
  let left=C.round(value);
- const add=(n,purpose,stageId='',purchase)=>{const receipt={id:C.uid(),date,kind:purpose,stageId,amount:n,note:'Wpłata z faktury '+row.number};next.receipts.push(receipt);link(receipt);if(purchase){if(purchase.paidAmount==null){purchase.paidAmount=0;purchase.paid=false;}purchase.receiptPayments={...purchase.receiptPayments,[receipt.id]:n};}};
- for(const a of record.allocations){
+ const add=(n,purpose,targetStage='',purchase)=>{const receipt={id:C.uid(),date,kind:purpose,stageId:targetStage,amount:n,note:note||'Wpłata z faktury '+row.number,...(purposeOnly?{paymentMethod:method,paymentType:method==='cash'?'cash-invoice':'invoice-transfer'}:{})};next.receipts.push(receipt);link(receipt);if(purchase){if(purchase.paidAmount==null){purchase.paidAmount=0;purchase.paid=false;}purchase.receiptPayments={...purchase.receiptPayments,[receipt.id]:n};}};
+ for(const a of purposeOnly?[]:record.allocations){
   if(!left)break;const purchase=a.kind==='purchase'?next.purchases?.find(p=>p.id===a.id):null;
   const room=a.kind==='purchase'?(purchase?C.purchasePayment(purchase).remaining:0):left;
   const take=C.round(Math.min(left,Math.max(0,C.round(a.amount-a.paid)),room));if(!take)continue;
   a.amount=C.round(a.amount-take);add(take,['purchase','materials'].includes(a.kind)?'materials':'work',a.kind==='stage'?a.id:'',purchase);left=C.round(left-take);
  }
- if(left)add(left,kind);
+ if(left)add(left,kind,kind==='work'?stageId:'');
  return refreshReceiptLinks(next);
 }
 export function withoutInvoice(project,id){
@@ -136,3 +136,4 @@ export function apply(project,row,allocations,date,existingIds=[]){
  p.invoiceSettlements.push({id:row.id,number:row.number,date,total:amount(row),allocations:list,existingReceipts});
  return p;
 }
+

@@ -9,9 +9,9 @@ import * as PurchaseItems from './purchase-items.js?v=1.0.90';
 import * as BI from './invoices.js?v=1.0.133';
 import * as Auto from './autosave.js?v=1.0.80';
 import * as C from './core.js?v=1.0.127';
-import * as API from './api.js?v=1.0.131';
+import * as API from './api.js?v=1.0.134';
 import * as PDF from './pdf.js?v=1.0.130';
-const APP_VERSION='1.0.133';
+const APP_VERSION='1.0.134';
 const $=s=>document.querySelector(s), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let all=[],selected=null,view='dashboard',catalog=[],config=null,dirty=false,busy=false,lineFilter='',shopFilter=null,projectFilter='',projectSearch='',summarySort={key:'category',direction:1},summaryCategory='',mobileOpen=false,configBaseline=null;
 const openRoomGroups=new Set(),stageInvoiceCache=new Map(),stageInvoiceErrors=new Set(),projectEarningsCache=new Map(),projectEarningsHistoryCache=new Map();
@@ -622,8 +622,8 @@ function receiptDialog(id,kind='work',amount='',sources=null){if(p().receipts.fi
    if(selected?.id!==projectId||selected.revision!==revision)throw Error('Inwestycja zmieniła się. Otwórz wpłatę ponownie.');
    if(!eligibleSalesInvoice(row,projectId,fd.get('paymentType')==='invoice-transfer'))throw Error('Wybierz własną fakturę sprzedażową przyjętą w KSeF, dostępną dla tej inwestycji.');
    const next=BI.markPaid(p(),row,{amount,date:fd.get('date'),kind,method:fd.get('paymentType')==='cash-invoice'?'cash':'transfer',stageId:fd.get('stageId')||'',note:fd.get('note')||'',purposeOnly:true});
-   const source=row.investment_link??row.payload.source,linked=(await API.stageInvoices(projectId)).some(invoice=>invoice.id===row.id);
-   if(!linked&&!(source?.app==='robisie'&&source.id===projectId))await API.linkSalesInvoice(row,projectId);
+   const source=row.investment_link??row.payload.source;
+   if(!(source?.app==='robisie'&&source.id===projectId))await API.linkSalesInvoice(row,projectId);
    if(selected?.id!==projectId||selected.revision!==revision)throw Error('Inwestycja zmieniła się. Odśwież dane przed zapisaniem wpłaty.');
    selected.payload=next;stageInvoiceCache.delete(projectId);markDirty();return 'Zapisano wpłatę i powiązanie z fakturą.';
   }

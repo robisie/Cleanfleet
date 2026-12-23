@@ -429,6 +429,7 @@ Deno.serve(async req=>{
    return json(checked(saved));
   }
   if(body.action==='robisie-bill-list'){const {investmentBillList}=await import('./investment-lists.js');return json(await investmentBillList(db,userId,body));}
+  if(body.action==='robisie-sales-link'){const {investmentSalesLink}=await import('./investment-sales-link.js');return json(await investmentSalesLink(db,userId,body));}
   if(body.action==='bootstrap'){
    await reconcileVault(userId);
    const [invoices,parties,settings,counters,config,projects,companies,billing,payments,receipts,reminderDecisions,reminderSends]=await Promise.all([

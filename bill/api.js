@@ -42,6 +42,7 @@ export const previewKsefPurchase=({xml})=>request('/rest/v1/rpc/rs_ksef_purchase
 export const ksefAllocationContext=number=>request('/rest/v1/rpc/rs_ksef_allocation_context',{method:'POST',body:JSON.stringify({p_number:number})});
 export const unassignKsef=({project,number,revision})=>request('/rest/v1/rpc/rs_unassign_ksef_purchase',{method:'POST',body:JSON.stringify({p_project:project,p_number:number,p_revision:revision}),timeoutMs:30000});
 export const assignKsef=({project,number,kind,xml,billId,entries,previous,replacement,projectRevision,indices,referenceOnly})=>{
+ if(kind==='sales'&&billId)return call({action:'robisie-sales-link',id:billId,projectId:project,number});
  if(kind==='purchases'&&!referenceOnly)return request('/rest/v1/rpc/rs_allocate_ksef_purchase',{method:'POST',body:JSON.stringify({p_project:project,p_number:number,p_xml:xml,p_entries:entries,p_revision:projectRevision,p_expected_document:previous?.document??null,p_replace_purchase:replacement||null,p_bill_id:billId||null}),timeoutMs:30000}).then(result=>result.link);
  return request('/rest/v1/rpc/rs_assign_ksef',{method:'POST',body:JSON.stringify({p_project:project,p_number:number,p_kind:kind,p_xml:xml,p_bill_id:billId||null}),timeoutMs:30000});
 };
@@ -89,3 +90,4 @@ export async function invoiceFamilies(rows){
  }
  throw Error('Nie udało się odtworzyć powiązań korekt.');
 }
+

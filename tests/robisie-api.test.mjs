@@ -148,12 +148,12 @@ test('new Bill lookups discard partial pages and responses returned after logout
  const failing=await api(async()=>{if(count++)throw Error('later page failed');return response(full);});await assert.rejects(failing.billParties(),/later page/);
  let release;const a=await api(()=>new Promise(resolve=>release=resolve));const pending=a.salesInvoices();a.logout();release(response([]));await assert.rejects(pending,/Sesja/);
 });
-test('payment invoice links reuse the existing verified KSeF assignment and cash links preserve issued documents',async()=>{
+test('accepted invoice links atomically synchronize Bill and Robisie while cash links preserve issued documents',async()=>{
  const calls=[],a=await api(async(url,options)=>{calls.push({url,args:JSON.parse(options.body)});return response({});});
  await a.linkSalesInvoice({id:'invoice',status:'accepted',ksef_number:'KSEF',xml:'<verified/>'},'project');
- assert(calls[0].url.endsWith('/rs_assign_ksef'));assert.deepEqual(calls[0].args,{p_project:'project',p_number:'KSEF',p_kind:'sales',p_xml:'<verified/>',p_bill_id:'invoice'});
+ assert(calls[0].url.endsWith('/functions/v1/cleanfleet-bill'));assert.deepEqual(calls[0].args,{action:'robisie-sales-link',id:'invoice',projectId:'project',number:'KSEF'});
  await a.linkSalesInvoice({id:'cash',status:'issued',revision:4},'project');assert.equal(calls[1].args.action,'investment-link');assert.equal(calls[1].args.revision,4);
- assert.throws(()=>a.linkSalesInvoice({status:'accepted',ksef_number:'KSEF'},'project'),/XML/);
+ assert.throws(()=>a.linkSalesInvoice({status:'accepted',ksef_number:'KSEF'},'project'),/potwierdzonej faktury/);
 });
 
 test('current Bill investment overrides a conflicting historical KSeF sales link',async()=>{

@@ -44,8 +44,8 @@ export const salesInvoices=()=>billPages('sales');
 export const salesInvoice=id=>ksefCall({action:'document',id});
 export const linkSalesInvoice=(row,projectId)=>{
  if(row.status==='issued')return ksefCall({action:'investment-link',id:row.id,revision:row.revision,link:{app:'robisie',id:projectId}});
- if(!row.xml||row.status!=='accepted'||!row.ksef_number)throw Error('Brak potwierdzonego dokumentu XML z Billa. Odśwież fakturę.');
- return rpc('rs_assign_ksef',{p_project:projectId,p_number:row.ksef_number,p_kind:'sales',p_xml:row.xml,p_bill_id:row.id});
+ if(!row.id||row.status!=='accepted'||!row.ksef_number)throw Error('Brak potwierdzonej faktury z Billa. Odśwież fakturę.');
+ return ksefCall({action:'robisie-sales-link',id:row.id,revision:row.revision,projectId,number:row.ksef_number});
 };
 export async function purchaseDocuments(){
  const [archive,documents]=await Promise.all([stockRpc('bill_ksef_archive_index'),stockRpc('rs_ksef_document_index')]);

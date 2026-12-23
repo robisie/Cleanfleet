@@ -23,12 +23,12 @@ async function setup(){
  document.querySelector('#dialog').showModal=function(){this.open=true;};document.querySelector('#dialog').close=function(){this.open=false;};window.scrollTo=()=>{};
  const db={id:'project',revision:1,contract_number:'UUR-RS/2026/12/001',payload:C.newProject('Inwestycja','Inwestor')};
  const parties=[{id:'party',revision:1,payload:{kind:'person',name:'Jan Kowalski',address:'Testowa 1',city:'40-001 Katowice',country:'PL',nip:'',email:'jan@example.test',phone:'+48123456789'}}];
- const invoices=[invoice(),invoice('cash','issued')],calls=[],confirmations=[],timers=new Set();let consent=true,receiptOptions=null;
+ const invoices=[invoice(),invoice('cash','issued')],legacyLinks=[],calls=[],confirmations=[],timers=new Set();let consent=true,receiptOptions=null;
  const preview={currency:'PLN',gross:150,canSelect:true,items:[{index:1,name:'Klej',quantity:10,unit:'worek',gross:100},{index:2,name:'Farba',quantity:5,unit:'l',gross:50}]};
  const api={restoreSession:()=>null,getSession:()=>({user:{id:'owner'}}),project:async()=>structuredClone(db),
   saveProject:async(row,payload)=>{assert.equal(row.revision,db.revision);calls.push({type:'save'});db.payload=structuredClone(payload);db.revision++;return structuredClone(db);},
   salesInvoices:async()=>structuredClone(invoices),salesInvoice:async id=>structuredClone(invoices.find(row=>row.id===id)),
-  stageInvoices:async()=>structuredClone(invoices.filter(row=>(row.investment_link??row.payload.source)?.id===db.id)),
+  stageInvoices:async()=>structuredClone([...invoices.filter(row=>(row.investment_link??row.payload.source)?.id===db.id),...legacyLinks]),
   linkSalesInvoice:async(row,id)=>{calls.push({type:'sales-link',id:row.id});invoices.find(item=>item.id===row.id).investment_link={app:'robisie',id};},
   billParties:async()=>structuredClone(parties),saveBillParty:async(payload,row)=>{calls.push({type:'party',payload:structuredClone(payload)});const result={id:row?.id||'new-party',revision:(row?.revision||0)+1,payload:structuredClone(payload)},old=parties.findIndex(item=>item.id===result.id);if(old<0)parties.push(result);else parties[old]=result;return structuredClone(result);},
   purchaseDocuments:async()=>[{ksefNumber:'PURCHASE',invoiceNumber:'Z/1',issueDate:'2026-12-22',seller:{name:'Sklep'},currency:'PLN',grossAmount:150}],
@@ -40,7 +40,7 @@ async function setup(){
  await module.evaluate();await new Promise(resolve=>setImmediate(resolve));module.namespace.configure(db);
  const $=selector=>document.querySelector(selector),fill=(name,value)=>{const element=$(`[name="${name}"]`);assert(element,name);element.value=String(value);},submit=()=>$('#modal-form').onsubmit({preventDefault(){},target:$('#modal-form')});
  const until=async predicate=>{for(let i=0;i<100&&!predicate();i++)await new Promise(resolve=>setImmediate(resolve));assert(predicate(),'async UI did not settle');};
- return {n:module.namespace,db,parties,invoices,calls,confirmations,$,fill,submit,window,until,configure:view=>module.namespace.configure(db,view),consent:value=>consent=value,receipt:()=>receiptOptions,close:async()=>{for(const timer of timers)clearTimeout(timer);await window.happyDOM.abort();}};
+ return {n:module.namespace,db,parties,invoices,legacyLinks,calls,confirmations,$,fill,submit,window,until,configure:view=>module.namespace.configure(db,view),consent:value=>consent=value,receipt:()=>receiptOptions,close:async()=>{for(const timer of timers)clearTimeout(timer);await window.happyDOM.abort();}};
 }
 test('purchase entry exposes all sources and reuses the existing receipt importer',async()=>{
  const t=await setup();try{t.n.purchaseSourceDialog();assert.equal(t.$('.document-source-options').children.length,3);t.$('[data-action="purchase-receipt-scan"]').click();await t.until(()=>!!t.receipt());assert.equal(typeof t.receipt().scan,'function');assert.equal(t.receipt().selectForProject,true);assert.equal(t.$('#dialog').open,false);}finally{await t.close();}
@@ -116,5 +116,11 @@ test('editing a purchase with an assigned source asks for confirmation and cance
  const t=await setup();try{
  t.db.payload.receipts=[{id:'advance',kind:'materials',amount:100,date:'2026-12-01'}];t.db.payload.purchases=[{id:'cost',shop:'Sklep',invoice:'Z/1',description:'Materiały',date:'2026-12-01',amount:100,charge:100,paid:false,paidAmount:0,receiptPayments:{advance:50}}];t.configure('purchases');t.$('[data-action="purchase-edit"]').click();await t.until(()=>!!t.$('#purchase-payment-state'));t.consent(false);t.$('#purchase-payment-state').value='unpaid';t.$('#purchase-payment-state').onchange();await t.submit();assert.equal(t.db.payload.purchases[0].receiptPayments.advance,50);assert.equal(t.calls.filter(call=>call.type==='save').length,0);assert(t.confirmations.some(message=>message.includes('ma już przypisane')));
  t.consent(true);await t.submit();assert.equal(t.db.payload.purchases[0].receiptPayments,undefined);assert.equal(C.purchaseTotals(t.db.payload).advances,100);
+ }finally{await t.close();}
+});
+test('a legacy Robisie link never suppresses synchronization of a missing Bill investment assignment',async()=>{
+ const t=await setup();try{
+ t.invoices[0].investment_link={};t.db.payload=BI.markPaid(t.db.payload,t.invoices[0],{amount:40,date:'2026-12-01',kind:'materials'});t.legacyLinks.push({...t.invoices[0],externalKsef:true});t.configure('payments');
+ await t.n.addPaymentDialog();t.$('#receipt-payment-type').value='invoice-transfer';t.$('#receipt-payment-type').onchange();t.$('#receipt-invoice').value='sale';t.$('#receipt-invoice').onchange();assert.equal(t.$('[name="amount"]').value,'60');t.fill('kind','materials');await t.submit();assert.equal(t.calls.filter(call=>call.type==='sales-link').length,1);assert.equal(t.invoices[0].investment_link.id,t.db.id);assert.equal(BI.paid(t.db.payload.invoiceSettlements[0]),100);assert.equal(C.purchaseTotals(t.db.payload).advances,100);assert.equal(t.db.payload.receipts.length,2);
  }finally{await t.close();}
 });

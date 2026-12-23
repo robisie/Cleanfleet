@@ -73,3 +73,26 @@ test('offers share one sidebar item and purchase descriptions show three rows be
  t.db.payload.purchases=[{id:'a',shop:'Sklep',date:'2026-12-23',invoice:'FV/1',amount:50,charge:50,invoiceItems:Array.from({length:5},(_,i)=>({name:'Pozycja '+i,quantity:1,unit:'szt.'}))}];t.configure('purchases');assert.equal(t.$('.purchase-description summary').querySelectorAll('.purchase-description-line').length,3);assert.equal(t.$('.purchase-description').querySelectorAll('.purchase-description-line').length,5);assert.equal(t.$('.purchase-description').open,false);
  }finally{await t.close();}
 });
+test('sales paid button toggles through confirmation, cancellation, reload and a second payment without duplication',async()=>{
+ const t=await setup();try{
+ t.invoices[0].investment_link={app:'robisie',id:t.db.id};t.configure('payments');t.$('[data-action="invoices-refresh"]').click();await t.until(()=>!!t.$('[data-action="invoice-paid"]'));
+ const button=()=>t.$('[data-action="invoice-paid"]');assert.equal(button().disabled,false);assert.equal(button().getAttribute('aria-pressed'),'false');
+ button().click();await t.until(()=>!!t.$('[name="paidAmount"]'));t.fill('paidAmount',100);t.fill('paidKind','materials');await t.submit();assert.equal(t.db.payload.receipts.length,1);assert.equal(C.purchaseTotals(t.db.payload).advances,100);assert.equal(button().getAttribute('aria-pressed'),'true');assert.equal(button().disabled,false);
+ button().click();await t.until(()=>!!t.$('[name="invoiceRemoveReceipt"]'));assert.equal(t.$('[name="invoiceRemoveReceipt"]').checked,true);t.$('[data-action="close"]').click();assert.equal(C.purchaseTotals(t.db.payload).advances,100);assert.equal(t.calls.filter(call=>call.type==='save').length,1);
+ button().click();await t.until(()=>t.$('#dialog').open&&!!t.$('[name="invoiceRemoveReceipt"]'));await t.submit();assert.equal(t.db.payload.receipts.length,0);assert.equal(BI.paid(t.db.payload.invoiceSettlements[0]),0);assert.equal(BI.assigned(t.db.payload.invoiceSettlements[0]),100);assert.equal(C.purchaseTotals(t.db.payload).advances,0);assert.equal(button().getAttribute('aria-pressed'),'false');assert.equal(t.invoices[0].investment_link.id,t.db.id);
+ t.configure('payments');assert.equal(button().getAttribute('aria-pressed'),'false');button().click();await t.until(()=>!!t.$('[name="paidAmount"]'));await t.submit();assert.equal(t.db.payload.receipts.length,1);assert.equal(C.purchaseTotals(t.db.payload).advances,100);assert.equal(button().getAttribute('aria-pressed'),'true');assert.equal(t.calls.filter(call=>call.type==='save').length,3);
+ }finally{await t.close();}
+});
+test('sales payment reset preserves an earlier advance by default and offers it for the next confirmation',async()=>{
+ const t=await setup();try{
+ t.invoices[0].investment_link={app:'robisie',id:t.db.id};t.db.payload.receipts=[{id:'advance',kind:'materials',amount:40,date:'2026-12-01',note:'Wcześniejsza zaliczka'}];t.db.payload=BI.markPaid(t.db.payload,t.invoices[0],{amount:60,date:'2026-12-23',kind:'materials',receiptIds:['advance']});t.configure('payments');t.$('[data-action="invoices-refresh"]').click();await t.until(()=>!!t.$('[data-action="invoice-paid"]'));
+ t.$('[data-action="invoice-paid"]').click();await t.until(()=>!!t.$('[name="invoiceRemoveReceipt"]'));assert.equal(t.$('[name="invoiceRemoveReceipt"][value="advance"]').checked,false);assert.equal([...t.$('#dialog').querySelectorAll('[name="invoiceRemoveReceipt"]')].filter(el=>el.checked).length,1);await t.submit();assert.equal(C.purchaseTotals(t.db.payload).advances,40);assert.equal(t.db.payload.receipts[0].date,'2026-12-01');assert.equal(BI.paid(t.db.payload.invoiceSettlements[0]),0);
+ t.$('[data-action="invoice-paid"]').click();await t.until(()=>!!t.$('[name="paidReceipt"]'));const advance=t.$('[name="paidReceipt"][value="advance"]');advance.checked=true;advance.onchange();assert.equal(t.$('[name="paidAmount"]').value,'60');await t.submit();assert.equal(C.purchaseTotals(t.db.payload).advances,100);assert.equal(BI.paid(t.db.payload.invoiceSettlements[0]),100);assert.equal(t.db.payload.receipts.length,2);
+ }finally{await t.close();}
+});
+test('a partially paid sales invoice exposes withdrawal and recalculates its received amount',async()=>{
+ const t=await setup();try{
+ t.invoices[0].investment_link={app:'robisie',id:t.db.id};t.db.payload=BI.markPaid(t.db.payload,t.invoices[0],{amount:25,date:'2026-12-23',kind:'materials'});t.configure('payments');t.$('[data-action="invoices-refresh"]').click();await t.until(()=>!!t.$('[data-action="invoice-unpaid"]'));
+ t.$('[data-action="invoice-unpaid"]').click();await t.until(()=>!!t.$('[name="invoiceRemoveReceipt"]'));await t.submit();assert.equal(BI.paid(t.db.payload.invoiceSettlements[0]),0);assert.equal(C.purchaseTotals(t.db.payload).advances,0);assert.equal(t.$('[data-action="invoice-unpaid"]'),null);
+ }finally{await t.close();}
+});

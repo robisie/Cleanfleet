@@ -75,7 +75,7 @@ test('invoice list paid button opens a short dialog, saves once and retains the 
   await ui.click('invoices-refresh');assert.match(ui.node('#app').innerHTML,/data-action="invoice-paid"/);
   await ui.click('invoice-paid','fv');assert.match(ui.node('#dialog').innerHTML,/Otrzymana kwota/);assert.doesNotMatch(ui.node('#dialog').innerHTML,/Kwota z faktury/);
   await ui.submit({paidAmount:'1900',paidDate:'2026-10-21',paidKind:'materials'});assert.equal(db.revision,2);assert.equal(BI.paid(db.payload.invoiceSettlements[0]),1900);assert.equal(C.purchaseTotals(db.payload).advances,1900);assert.match(ui.node('#app').innerHTML,/Zapłacona ✓/);
-  await ui.click('invoice-paid','fv');assert.equal(db.revision,2);assert.equal(db.payload.receipts.length,1);
+  await ui.click('invoice-paid','fv');assert.match(ui.node('#dialog').innerHTML,/Cofnij oznaczenie zapłaty/);assert.match(ui.node('#app').innerHTML,/aria-pressed="true"/);assert.equal(db.revision,2);assert.equal(db.payload.receipts.length,1);
  }finally{ui.close();}
  const reopened=await open(db);try{await reopened.click('invoices-refresh');assert.match(reopened.node('#app').innerHTML,/Zapłacona ✓/);assert.equal(C.purchaseTotals(reopened.app.data().payload).advances,1900);}finally{reopened.close();}
 });
@@ -90,3 +90,4 @@ test('an assigned receipt exposes an editable shop and retains its name after sa
  }finally{ui.close();}
  const reopened=await open(db);try{await reopened.app.purchaseDialog('receipt-purchase');assert.match(reopened.node('#dialog').innerHTML,/value="Mój sklep — Mikołów"/);}finally{reopened.close();}
 });
+

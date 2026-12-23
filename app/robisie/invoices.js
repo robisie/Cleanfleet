@@ -23,7 +23,7 @@ export function markPaid(project,row,{amount:received,date,kind='materials',rece
  const link=r=>{makeRoom(r.amount);record.existingReceipts.push({id:r.id,amount:C.round(r.amount),date:r.date||'',kind:r.kind});};
  for(const receipt of selected)link(receipt);
  let left=C.round(value);
- const add=(n,purpose,targetStage='',purchase)=>{const receipt={id:C.uid(),date,kind:purpose,stageId:targetStage,amount:n,note:note||'Wpłata z faktury '+row.number,...(purposeOnly?{paymentMethod:method,paymentType:method==='cash'?'cash-invoice':'invoice-transfer'}:{})};next.receipts.push(receipt);link(receipt);if(purchase){if(purchase.paidAmount==null){purchase.paidAmount=0;purchase.paid=false;}purchase.receiptPayments={...purchase.receiptPayments,[receipt.id]:n};}};
+ const add=(n,purpose,targetStage='',purchase)=>{const receipt={id:C.uid(),date,kind:purpose,stageId:targetStage,amount:n,note:note||'Wpłata z faktury '+row.number,invoicePaymentSource:row.id,...(purposeOnly?{paymentMethod:method,paymentType:method==='cash'?'cash-invoice':'invoice-transfer'}:{})};next.receipts.push(receipt);link(receipt);if(purchase){if(purchase.paidAmount==null){purchase.paidAmount=0;purchase.paid=false;}purchase.receiptPayments={...purchase.receiptPayments,[receipt.id]:n};}};
  for(const a of purposeOnly?[]:record.allocations){
   if(!left)break;const purchase=a.kind==='purchase'?next.purchases?.find(p=>p.id===a.id):null;
   const room=a.kind==='purchase'?(purchase?C.purchasePayment(purchase).remaining:0):left;
@@ -31,6 +31,37 @@ export function markPaid(project,row,{amount:received,date,kind='materials',rece
   a.amount=C.round(a.amount-take);add(take,['purchase','materials'].includes(a.kind)?'materials':'work',a.kind==='stage'?a.id:'',purchase);left=C.round(left-take);
  }
  if(left)add(left,kind,kind==='work'?stageId:'');
+ return refreshReceiptLinks(next);
+}
+export function paymentResetPreview(project,row){
+ if(!row?.number||row.status==='draft'||row.originKind==='purchases'||row.referenceOnly||row.payload?.correction||row.payload?.currency!=='PLN')throw Error('Wybierz wystawioną fakturę sprzedażową w PLN.');
+ const checked=refreshReceiptLinks(structuredClone(project)),record=(checked.invoiceSettlements||[]).find(item=>item.id===row.id),sources=C.effectiveReceipts(checked);
+ const receipts=(record?.existingReceipts||[]).map(link=>{
+  const source=sources.find(receipt=>receipt.id===link.id),stored=checked.receipts?.find(receipt=>receipt.id===link.id);
+  if(!source)throw Error('Nie znaleziono wpłaty powiązanej z fakturą. Odśwież inwestycję.');
+  const generated=!!stored&&(stored.invoicePaymentSource===row.id||['Wpłata z faktury '+row.number,'Wpłata na materiały z faktury '+row.number].includes(stored.note));
+  return {...source,removable:!!stored,generated};
+ });
+ return {paid:paid(record),receipts,allocationPaid:C.round((record?.allocations||[]).reduce((sum,item)=>sum+C.number(item.paid),0))};
+}
+// Clear invoice payment attribution; remove only receipts explicitly selected in the form.
+// Earlier advances stay recorded and become available to link again without another inflow.
+export function clearPaid(project,row,{removeReceiptIds=[]}={}){
+ if(!Array.isArray(removeReceiptIds))throw Error('Nieprawidłowy wybór wpłat do cofnięcia.');
+ const preview=paymentResetPreview(project,row),selected=new Set(removeReceiptIds);
+ if(selected.size!==removeReceiptIds.length||removeReceiptIds.some(id=>!preview.receipts.some(receipt=>receipt.id===id&&receipt.removable)))throw Error('Nieprawidłowy wybór wpłat do cofnięcia.');
+ for(const id of selected)if((project.invoiceSettlements||[]).some(record=>record.id!==row.id&&(record.existingReceipts||[]).some(receipt=>receipt.id===id)))throw Error('Wpłata jest powiązana z inną fakturą. Najpierw sprawdź jej rozliczenia.');
+ let next=structuredClone(project);const record=(next.invoiceSettlements||[]).find(item=>item.id===row.id);if(!record||!preview.paid)return next;
+ record.allocations=(record.allocations||[]).map(item=>({...item,paid:0}));record.existingReceipts=[];
+ for(const receipt of preview.receipts){
+  const key=receipt.kind==='materials'?'materials:advance':receipt.stageId&&next.stages?.some(stage=>stage.id===receipt.stageId)?'stage:'+receipt.stageId:'work:all';
+  const existing=record.allocations.find(item=>item.key===key),target=targets(next).find(item=>item.key===key);
+  if(!target)throw Error('Nie znaleziono celu wpłaty. Sprawdź rozliczenie faktury.');
+  if(existing)existing.amount=C.round(C.number(existing.amount)+C.number(receipt.amount));
+  else record.allocations.push({...target,amount:C.round(receipt.amount),paid:0});
+ }
+ for(const purchase of next.purchases||[])if(purchase.invoicePayments){delete purchase.invoicePayments[row.id];if(!Object.keys(purchase.invoicePayments).length)delete purchase.invoicePayments;}
+ for(const id of selected)next=changeReceipt(next,id,null,{detach:true});
  return refreshReceiptLinks(next);
 }
 export function withoutInvoice(project,id){

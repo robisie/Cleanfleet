@@ -34,6 +34,40 @@ export function logout(){session=null;localStorage.removeItem(SESSION_KEY);}
 export const rpc=(name,args={})=>request('/rest/v1/rpc/'+name,{method:'POST',body:JSON.stringify(args)});
 // Magazyn uses Robisię's authenticated session, including KSeF reads and quantity writes.
 export const ksefCall=(body,options={})=>request('/functions/v1/cleanfleet-bill',{method:'POST',body:JSON.stringify(body),timeoutMs:90000,...options});
+async function billPages(kind){
+ const owner=getSession()?.user?.id,rows=[];
+ for(let page=0;;page++){if(!owner||getSession()?.user?.id!==owner)throw Error('Sesja zmieniła się.');const batch=await ksefCall({action:'robisie-bill-list',kind,page});if(getSession()?.user?.id!==owner)throw Error('Sesja zmieniła się.');rows.push(...batch);if(batch.length<500)return rows;}
+}
+export const billParties=()=>billPages('parties');
+export const saveBillParty=(payload,row)=>ksefCall({action:'save-party',payload,...(row?{id:row.id,revision:row.revision}:{})});
+export const salesInvoices=()=>billPages('sales');
+export const salesInvoice=id=>ksefCall({action:'document',id});
+export const linkSalesInvoice=(row,projectId)=>{
+ if(row.status==='issued')return ksefCall({action:'investment-link',id:row.id,revision:row.revision,link:{app:'robisie',id:projectId}});
+ if(!row.xml||row.status!=='accepted'||!row.ksef_number)throw Error('Brak potwierdzonego dokumentu XML z Billa. Odśwież fakturę.');
+ return rpc('rs_assign_ksef',{p_project:projectId,p_number:row.ksef_number,p_kind:'sales',p_xml:row.xml,p_bill_id:row.id});
+};
+export async function purchaseDocuments(){
+ const [archive,documents]=await Promise.all([stockRpc('bill_ksef_archive_index'),stockRpc('rs_ksef_document_index')]);
+ const rows=new Map(documents.filter(d=>d.metadata?.source!=='nip-receipt').map(d=>[d.metadata.ksefNumber,d.metadata]));
+ for(const d of archive)if(d.kind==='purchases')rows.set(d.metadata.ksefNumber,d.metadata);
+ return [...rows.values()].filter(r=>r.currency==='PLN'&&Number(r.grossAmount)>=0&&!/^Kor/i.test(r.invoiceType||'')).sort((a,b)=>String(b.issueDate).localeCompare(String(a.issueDate)));
+}
+export async function refreshPurchaseDocuments(from,to){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||from>to)throw Error('Podaj poprawny zakres dat.');
+ const owner=getSession()?.user?.id;let ticket='';
+ for(let page=0;page<40;page++){
+  if(!owner||getSession()?.user?.id!==owner)throw Error('Sesja zmieniła się.');
+  const result=await ksefCall({action:'ksef-list',kind:'purchases',from,to,dateType:'Issue',sort:'Desc',page,...(ticket?{ticket}:{})});
+  if(getSession()?.user?.id!==owner)throw Error('Sesja zmieniła się.');
+  await stockRpc('bill_ksef_archive_store',{p_kind:'purchases',p_rows:result.invoices.map(metadata=>({metadata}))});
+  await stockRpc('rs_ksef_store_metadata',{p_rows:result.invoices});ticket=result.ticket||'';
+  if(result.isTruncated)throw Error('KSeF ograniczył wyniki. Zawęź zakres dat. Pobrane faktury zostały zapisane.');
+  if(!result.hasMore)return purchaseDocuments();
+  if(result.partial)throw Error('Nie pobrano wszystkich faktur. Odśwież ponownie, aby uzupełnić zapisane dokumenty.');
+ }
+ throw Error('Zakres obejmuje zbyt wiele faktur. Zawęź daty.');
+}
 const stockRpc=(name,args={})=>request('/rest/v1/rpc/'+name,{method:'POST',body:JSON.stringify(args),timeoutMs:90000});
 export const stockUnitAliases=()=>request('/rest/v1/rs_stock_unit_aliases?select=source_key,canonical_unit&order=source_key.asc');
 export const saveStockUnitAlias=({key,canonical})=>request('/rest/v1/rs_stock_unit_aliases?on_conflict=user_id,source_key',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=representation'},body:JSON.stringify({user_id:getSession().user.id,source_key:key,canonical_unit:canonical})});
@@ -177,3 +211,4 @@ export async function earningsSummaryData(){
 }
 
 export const importProjectReceipt=({hash,data,entries,project,revision})=>stockRpc('rs_receipt_import_selected',{p_hash:hash,p_data:data,p_project:project,p_entries:entries,p_revision:revision});
+

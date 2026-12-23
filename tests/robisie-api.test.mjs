@@ -134,3 +134,24 @@ test('moving a linked earning patches only work_date and checks the existing id,
  const result=await a.moveProjectEarnings({id:'p'},{id:'e',work_date:'2026-09-01'},'2025-12');
  const f=new URL(url).searchParams;assert.equal(f.get('id'),'eq.e');assert.equal(f.get('source_robisie_project_id'),'eq.p');assert.equal(f.get('created_by'),'eq.owner');assert.equal(f.get('work_date'),'eq.2026-09-01');assert.equal(options.method,'PATCH');assert.deepEqual(JSON.parse(options.body),{work_date:'2025-12-01'});assert.equal(result.my_amount,100);
 });
+
+
+test('Bill parties and sales invoices use the Robisie session and fetch all pages',async()=>{
+ const calls=[],page=Array.from({length:500},(_,i)=>({id:String(i)}));
+ const a=await api(async(url,options)=>{const args=JSON.parse(options.body);calls.push({url,headers:options.headers,args});return response(args.page===0?page:[{id:'last'}]);});
+ assert.equal((await a.billParties()).length,501);assert.equal((await a.salesInvoices()).length,501);
+ assert(calls.every(call=>call.headers.Authorization==='Bearer test'));
+ assert(calls.every(call=>call.args.action==='robisie-bill-list'));assert(calls.some(call=>call.args.kind==='sales'));assert(calls.every(call=>call.url.endsWith('/functions/v1/cleanfleet-bill')));
+});
+test('new Bill lookups discard partial pages and responses returned after logout',async()=>{
+ const full=Array.from({length:500},()=>({id:'row'}));let count=0;
+ const failing=await api(async()=>{if(count++)throw Error('later page failed');return response(full);});await assert.rejects(failing.billParties(),/later page/);
+ let release;const a=await api(()=>new Promise(resolve=>release=resolve));const pending=a.salesInvoices();a.logout();release(response([]));await assert.rejects(pending,/Sesja/);
+});
+test('payment invoice links reuse the existing verified KSeF assignment and cash links preserve issued documents',async()=>{
+ const calls=[],a=await api(async(url,options)=>{calls.push({url,args:JSON.parse(options.body)});return response({});});
+ await a.linkSalesInvoice({id:'invoice',status:'accepted',ksef_number:'KSEF',xml:'<verified/>'},'project');
+ assert(calls[0].url.endsWith('/rs_assign_ksef'));assert.deepEqual(calls[0].args,{p_project:'project',p_number:'KSEF',p_kind:'sales',p_xml:'<verified/>',p_bill_id:'invoice'});
+ await a.linkSalesInvoice({id:'cash',status:'issued',revision:4},'project');assert.equal(calls[1].args.action,'investment-link');assert.equal(calls[1].args.revision,4);
+ assert.throws(()=>a.linkSalesInvoice({status:'accepted',ksef_number:'KSEF'},'project'),/XML/);
+});

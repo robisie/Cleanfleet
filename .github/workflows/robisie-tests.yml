@@ -31,5 +31,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm install --no-save --package-lock=false --ignore-scripts xml-js@1.6.11
+      - run: npm install --no-save --package-lock=false --ignore-scripts xml-js@1.6.11 happy-dom@20.8.4
       - run: node --experimental-vm-modules --test tests/robisie-*.test.mjs tests/edge-source.test.mjs tests/bill-*.test.mjs tests/pack*.test.mjs tests/cleanfleet-save-options.test.mjs
+
+      - run: node --experimental-vm-modules --test tests/robisie-shopping.dom.mjs tests/robisie-investment-workflows.dom.mjs

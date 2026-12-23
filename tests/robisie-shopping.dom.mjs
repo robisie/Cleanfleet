@@ -33,8 +33,8 @@ test('rendered checkbox records and undoes a purchase through the normal save qu
  const t=await setup();try{
  t.n.shoppingDialog();t.fill('name','Grunt');await t.submit();
  t.$('[data-action="shopping-check"]').click();for(let i=0;i<20&&!t.db.payload.shoppingList[0].boughtQuantity;i++)await new Promise(r=>setImmediate(r));assert.equal(t.db.payload.shoppingList[0].boughtQuantity,1);assert.equal(t.db.payload.shoppingList[0].boughtDate,C.today());
- // Default remaining-only filter hides bought rows; switching to All makes undo available.
- await new Promise(r=>setImmediate(r));assert.equal(t.$('.shopping-item'),null);t.$('#shopping-filter').value='all';t.$('#shopping-filter').dispatchEvent(new t.window.Event('change',{bubbles:true}));assert(t.$('[data-action="shopping-check"]').checked);
+ // Bought rows remain visible and grey in the default view.
+ await new Promise(r=>setImmediate(r));assert(t.$('.shopping-item.shopping-bought'));assert.equal(t.$('#shopping-filter').value,'all');t.$('#shopping-filter').value='all';t.$('#shopping-filter').dispatchEvent(new t.window.Event('change',{bubbles:true}));assert(t.$('[data-action="shopping-check"]').checked);
  t.$('[data-action="shopping-check"]').click();for(let i=0;i<20&&t.db.payload.shoppingList[0].boughtQuantity;i++)await new Promise(r=>setImmediate(r));assert.equal(t.db.payload.shoppingList[0].boughtQuantity,0);assert.equal(t.db.payload.purchases.length,0);
  }finally{await t.close()}
 });
@@ -91,3 +91,4 @@ test('clicking the name, quantity and row space opens the same item editor and s
  t.$('[data-action="shopping-check"]').click();for(let i=0;i<20&&!t.db.payload.shoppingList[0].boughtQuantity;i++)await new Promise(r=>setImmediate(r));assert.equal(t.db.payload.shoppingList[0].boughtQuantity,10);assert(!t.$('#dialog').open);
  }finally{await t.close()}
 });
+

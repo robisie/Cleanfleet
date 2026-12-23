@@ -1,0 +1,75 @@
+// Isolated UI integration tests: no production account, network or fiscal writes.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFile} from 'node:fs/promises';
+import * as C from '../app/robisie/core.js';
+import * as Auto from '../app/robisie/autosave.js';
+import * as Shopping from '../app/robisie/shopping.js';
+import * as BI from '../app/robisie/invoices.js';
+import * as PDF from '../app/robisie/pdf.js';
+import * as Completion from '../app/robisie/completion.js';
+import * as PurchaseItems from '../app/robisie/purchase-items.js';
+import * as PurchasePaymentForm from '../app/robisie/purchase-payment-form.js';
+import * as PurchasePayments from '../app/robisie/purchase-payments.js';
+const {Window}=await import(process.env.SHOPPING_DOM_MODULE||'happy-dom');
+const source=await readFile(new URL('../app/robisie/app.js',import.meta.url),'utf8');
+const invoice=(id='sale',status='accepted')=>({id,revision:1,number:'FV/'+id,status,ksef_number:status==='accepted'?'KSEF-'+id:null,xml:'<xml/>',payload:{currency:'PLN',issueDate:'2026-12-23',buyer:{name:'Klient'},lines:[{qty:'1',price:'100.00',unit:'szt.',name:'Prace'}]}});
+async function setup(){
+ const window=new Window({url:'https://example.test/app/robisie/'}),document=window.document;
+ document.body.innerHTML='<div id="app"></div><dialog id="dialog"></dialog><div id="toast"></div>';
+ document.querySelector('#dialog').showModal=function(){this.open=true;};document.querySelector('#dialog').close=function(){this.open=false;};window.scrollTo=()=>{};
+ const db={id:'project',revision:1,contract_number:'UUR-RS/2026/12/001',payload:C.newProject('Inwestycja','Inwestor')};
+ const parties=[{id:'party',revision:1,payload:{kind:'person',name:'Jan Kowalski',address:'Testowa 1',city:'40-001 Katowice',country:'PL',nip:'',email:'jan@example.test',phone:'+48123456789'}}];
+ const invoices=[invoice(),invoice('cash','issued')],calls=[],confirmations=[],timers=new Set();let consent=true,receiptOptions=null;
+ const preview={currency:'PLN',gross:150,canSelect:true,items:[{index:1,name:'Klej',quantity:10,unit:'worek',gross:100},{index:2,name:'Farba',quantity:5,unit:'l',gross:50}]};
+ const api={restoreSession:()=>null,getSession:()=>({user:{id:'owner'}}),project:async()=>structuredClone(db),
+  saveProject:async(row,payload)=>{assert.equal(row.revision,db.revision);calls.push({type:'save'});db.payload=structuredClone(payload);db.revision++;return structuredClone(db);},
+  salesInvoices:async()=>structuredClone(invoices),salesInvoice:async id=>structuredClone(invoices.find(row=>row.id===id)),
+  stageInvoices:async()=>structuredClone(invoices.filter(row=>(row.investment_link??row.payload.source)?.id===db.id)),
+  linkSalesInvoice:async(row,id)=>{calls.push({type:'sales-link',id:row.id});invoices.find(item=>item.id===row.id).investment_link={app:'robisie',id};},
+  billParties:async()=>structuredClone(parties),saveBillParty:async(payload,row)=>{calls.push({type:'party',payload:structuredClone(payload)});const result={id:row?.id||'new-party',revision:(row?.revision||0)+1,payload:structuredClone(payload)},old=parties.findIndex(item=>item.id===result.id);if(old<0)parties.push(result);else parties[old]=result;return structuredClone(result);},
+  purchaseDocuments:async()=>[{ksefNumber:'PURCHASE',invoiceNumber:'Z/1',issueDate:'2026-12-22',seller:{name:'Sklep'},currency:'PLN',grossAmount:150}],
+  purchaseKsefXml:async()=>'<invoice/>',purchaseKsefPreview:async()=>structuredClone(preview),purchaseKsefAllocationContext:async()=>({links:[],blocked:[]}),
+  stockIntegration:()=>({scanReceipt:async()=>[],assign:async options=>{calls.push({type:'allocation',...structuredClone(options)});const choice=PurchaseItems.quantitySelection(preview,options.entries);db.payload.purchases.push({id:'cost',sourceKsefNumber:options.number,date:'2026-12-22',shop:'Sklep',invoice:'Z/1',description:choice.description,amount:choice.total,charge:choice.total,paid:false,invoiceItems:choice.items});db.revision++;return {ksef_number:options.number};}})};
+ const context=vm.createContext({console,crypto,structuredClone,URL,window,document,FormData:window.FormData,localStorage:window.localStorage,location:window.location,confirm:message=>{confirmations.push(message);return consent;},setTimeout:(fn,ms)=>{const timer=setTimeout(fn,ms);timers.add(timer);return timer;},clearTimeout,fetch:async()=>({ok:true,json:async()=>[]})});
+ const module=new vm.SourceTextModule(source+`\nexport {purchaseSourceDialog,purchaseKsefDialog,selectBillPartyDialog,saveProjectPartyDialog,maybeSyncBillParty,addPaymentDialog,shoppingMatchDialog,flushChanges};export const current=()=>selected;export function configure(row,which='overview'){all=[structuredClone(row)];selected=structuredClone(row);config={payload:{catalog:[],company:{},shops:[]},revision:1};configBaseline=structuredClone(config);projectDirty=settingsDirty=dirty=false;view=which;render();}`,{context});
+ await module.link(spec=>{const values=spec.includes('receipt-import')?{openReceiptImport:async options=>{receiptOptions=options;}}:spec.includes('shopping.js')?Shopping:spec.includes('completion.js')?Completion:spec.includes('purchase-payment-form.js')?PurchasePaymentForm:spec.includes('purchase-payments.js')?PurchasePayments:spec.includes('purchase-items.js')?PurchaseItems:spec.includes('invoices.js')?BI:spec.includes('autosave.js')?Auto:spec.includes('core.js')?C:spec.includes('pdf.js')?PDF:spec.includes('api.js')?api:{};return new vm.SyntheticModule(Object.keys(values),function(){for(const [key,value] of Object.entries(values))this.setExport(key,value);},{context});});
+ await module.evaluate();await new Promise(resolve=>setImmediate(resolve));module.namespace.configure(db);
+ const $=selector=>document.querySelector(selector),fill=(name,value)=>{const element=$(`[name="${name}"]`);assert(element,name);element.value=String(value);},submit=()=>$('#modal-form').onsubmit({preventDefault(){},target:$('#modal-form')});
+ const until=async predicate=>{for(let i=0;i<100&&!predicate();i++)await new Promise(resolve=>setImmediate(resolve));assert(predicate(),'async UI did not settle');};
+ return {n:module.namespace,db,parties,invoices,calls,confirmations,$,fill,submit,window,until,configure:view=>module.namespace.configure(db,view),consent:value=>consent=value,receipt:()=>receiptOptions,close:async()=>{for(const timer of timers)clearTimeout(timer);await window.happyDOM.abort();}};
+}
+test('purchase entry exposes all sources and reuses the existing receipt importer',async()=>{
+ const t=await setup();try{t.n.purchaseSourceDialog();assert.equal(t.$('.document-source-options').children.length,3);t.$('[data-action="purchase-receipt-scan"]').click();await t.until(()=>!!t.receipt());assert.equal(typeof t.receipt().scan,'function');assert.equal(t.receipt().selectForProject,true);assert.equal(t.$('#dialog').open,false);}finally{await t.close();}
+});
+test('purchase selection assigns only chosen lines and quantities through the existing allocation transaction',async()=>{
+ const t=await setup();try{await t.n.purchaseKsefDialog();t.$('#purchase-ksef-document').value='PURCHASE';await t.$('#purchase-ksef-document').onchange();const second=t.$('[data-allocation-check="2"]');second.checked=false;second.onchange();const quantity=t.$('[data-allocation-quantity="1"]');quantity.value='3';quantity.oninput();await t.submit();const call=t.calls.find(call=>call.type==='allocation');assert.deepEqual(call.entries.map(row=>({index:row.index,quantity:row.quantity})),[{index:1,quantity:3}]);assert.equal(t.db.payload.purchases.length,1);assert.equal(t.db.payload.purchases[0].amount,30);assert.equal(t.db.payload.receipts.length,0);}finally{await t.close();}
+});
+test('manual matching accepts different units, quantities and amounts, supports partial buying and searches invoice lines',async()=>{
+ const t=await setup();try{
+ t.db.payload.shoppingList=[{id:'need',name:'Materiał',quantity:10,unit:'m²',boughtQuantity:0,links:[]}];t.db.payload.purchases=[{id:'a',sourceKsefNumber:'A',shop:'Castorama',invoice:'A/1',amount:100,charge:100,invoiceItems:[{index:1,name:'Opakowanie produktu',quantity:2,unit:'opak.',gross:100}]},{id:'b',sourceKsefNumber:'B',shop:'Leroy',invoice:'B/1',amount:80,charge:80,invoiceItems:[{index:1,name:'Drugi materiał',quantity:1,unit:'szt.',gross:80}]}];t.configure('shopping');const before=C.totals(t.db.payload);
+ t.n.shoppingMatchDialog('need');t.$('#shopping-match-search').value='castorama';t.$('#shopping-match-search').oninput();assert.equal(t.$('#shopping-source').options.length,1);t.fill('allocationUnit','m²');t.fill('quantity',6);t.fill('allocationAmount',150);await t.submit();assert.equal(Shopping.rows(t.db.payload)[0].remaining,4);assert.equal(Shopping.rows(t.db.payload)[0].amount,150);assert.deepEqual(C.totals(t.db.payload),before);
+ t.n.shoppingMatchDialog('need');t.$('#shopping-match-invoice').value='b';t.$('#shopping-match-invoice').onchange();t.fill('quantity',4);t.fill('allocationAmount',95);await t.submit();assert.equal(Shopping.rows(t.db.payload)[0].state,'bought');assert.equal(Shopping.rows(t.db.payload)[0].amount,245);assert(t.$('.shopping-item.shopping-bought'));assert.deepEqual(C.totals(t.db.payload),before);
+ }finally{await t.close();}
+});
+test('invoice transfer and cash select their purpose manually and count incoming money only once',async()=>{
+ const t=await setup();try{
+ await t.n.addPaymentDialog();t.$('#receipt-payment-type').value='invoice-transfer';t.$('#receipt-payment-type').onchange();assert.equal([...t.$('#receipt-invoice').options].some(option=>option.value==='cash'),false);t.$('#receipt-invoice').value='sale';t.$('#receipt-invoice').onchange();t.fill('amount',40);t.fill('kind','materials');await t.submit();assert.equal(t.db.payload.receipts.length,1);assert.equal(C.purchaseTotals(t.db.payload).advances,40);assert.equal(t.db.payload.receipts[0].paymentType,'invoice-transfer');assert.equal(BI.paid(t.db.payload.invoiceSettlements[0]),40);assert.equal(t.calls.filter(call=>call.type==='sales-link').length,1);
+ await t.n.addPaymentDialog();t.$('#receipt-payment-type').value='cash-invoice';t.$('#receipt-payment-type').onchange();assert([...t.$('#receipt-invoice').options].some(option=>option.value==='cash'));t.$('#receipt-invoice').value='sale';t.$('#receipt-invoice').onchange();t.fill('amount',60);t.fill('kind','work');await t.submit();assert.equal(C.totals(t.db.payload).paid,60);assert.equal(C.purchaseTotals(t.db.payload).advances,40);assert.equal(BI.paid(t.db.payload.invoiceSettlements[0]),100);assert.equal(t.db.payload.receipts[1].paymentMethod,'cash');assert.equal(t.calls.filter(call=>call.type==='sales-link').length,1);
+ await t.n.addPaymentDialog();t.fill('amount',20);t.fill('kind','materials');await t.submit();assert.equal(t.db.payload.receipts.length,3);assert.equal(C.purchaseTotals(t.db.payload).advances,60);assert.equal(t.db.payload.invoiceSettlements.length,1);
+ }finally{await t.close();}
+});
+test('Bill client import, confirmed synchronization and exporting a new client retain stable links',async()=>{
+ const t=await setup();try{
+ t.configure('data');await t.n.selectBillPartyDialog();t.fill('party','party');await t.submit();assert.equal(t.db.payload.investor,'Jan Kowalski');assert.equal(t.db.payload.billPartyId,'party');assert.equal(t.db.payload.investorAddress,'Testowa 1, 40-001 Katowice');
+ const name=t.$('[data-field="investor"]');name.value='Jan Nowak';name.dispatchEvent(new t.window.Event('input',{bubbles:true}));await t.n.flushChanges({normalize:false});await t.n.maybeSyncBillParty();assert.equal(t.parties[0].payload.name,'Jan Nowak');assert(t.confirmations.some(message=>message.includes('również w Billu')));assert.equal(t.parties.length,1);
+ t.consent(false);t.n.current().payload.investor='Tylko w Robisię';await t.n.maybeSyncBillParty();assert.equal(t.parties[0].payload.name,'Jan Nowak');
+ t.db.payload=C.newProject('Nowa','Nowy Klient');t.db.payload.investorAddress='Nowa 2, 43-190 Mikołów';t.configure('data');await t.n.saveProjectPartyDialog();await t.submit();assert.equal(t.parties.length,2);assert.equal(t.db.payload.billPartyId,'new-party');assert.equal(t.parties[1].payload.city,'43-190 Mikołów');
+ }finally{await t.close();}
+});
+test('offers share one sidebar item and purchase descriptions show three rows before expansion',async()=>{
+ const t=await setup();try{t.configure('works');assert.equal([...t.$('nav').querySelectorAll('[data-view="offer"]')].length,1);assert.equal(t.$('nav [data-view="works"]'),null);assert.equal(t.$('[role="tablist"]').children.length,2);assert.equal(t.$('[role="tab"][aria-selected="true"]').textContent,'Oferta końcowa');
+ t.db.payload.purchases=[{id:'a',shop:'Sklep',date:'2026-12-23',invoice:'FV/1',amount:50,charge:50,invoiceItems:Array.from({length:5},(_,i)=>({name:'Pozycja '+i,quantity:1,unit:'szt.'}))}];t.configure('purchases');assert.equal(t.$('.purchase-description summary').querySelectorAll('.purchase-description-line').length,3);assert.equal(t.$('.purchase-description').querySelectorAll('.purchase-description-line').length,5);assert.equal(t.$('.purchase-description').open,false);
+ }finally{await t.close();}
+});

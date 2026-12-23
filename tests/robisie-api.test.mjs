@@ -155,3 +155,31 @@ test('payment invoice links reuse the existing verified KSeF assignment and cash
  await a.linkSalesInvoice({id:'cash',status:'issued',revision:4},'project');assert.equal(calls[1].args.action,'investment-link');assert.equal(calls[1].args.revision,4);
  assert.throws(()=>a.linkSalesInvoice({status:'accepted',ksef_number:'KSEF'},'project'),/XML/);
 });
+
+test('current Bill investment overrides a conflicting historical KSeF sales link',async()=>{
+ const invoice={id:'sale',status:'accepted',ksef_number:'K1',number:'A4/11/2026',investment_link:{app:'robisie',id:'stairs'},payload:{source:null,currency:'PLN'}};
+ const link={id:'sale',originKind:'sales',sourceBillId:'sale',ksef_number:'K1',payload:{source:{app:'robisie',id:'apartment'}}},calls=[];
+ const a=await api(async(url,options={})=>{const body=JSON.parse(options.body||'{}');calls.push(body);return response(url.includes('rs_ksef_links')?[{document:link}]:body.action==='document'?invoice:body.sourceId==='stairs'?[invoice]:[]);});
+ assert.equal((await a.stageInvoices('apartment')).length,0);
+ const proper=await a.stageInvoices('stairs');assert.equal(proper.length,1);assert.equal(proper[0].id,'sale');
+ assert.equal(calls.filter(call=>call.action==='document').length,1);
+});
+test('an external KSeF sale resolves to the current Bill document and never trusts a stale snapshot',async()=>{
+ const link={id:'sale',originKind:'sales',sourceBillId:'sale',ksef_number:'K1',payload:{source:{app:'robisie',id:'current'}}};
+ const invoice={id:'sale',number:'A/1',status:'accepted',ksef_number:'K1',investment_link:{app:'robisie',id:'current'},payload:{source:{app:'robisie',id:'old'},buyer:{name:'Current buyer'}}};
+ const a=await api(async(url,options={})=>response(url.includes('rs_ksef_links')?[{document:link},{document:link}]:JSON.parse(options.body||'{}').action==='document'?invoice:[]));
+ const rows=await a.stageInvoices('current');assert.equal(rows.length,1);assert.equal(rows[0].payload.buyer.name,'Current buyer');
+ const bad=await api(async(url,options={})=>response(url.includes('rs_ksef_links')?[{document:link}]:JSON.parse(options.body||'{}').action==='document'?{...invoice,ksef_number:'OTHER'}:[]));
+ await assert.rejects(bad.stageInvoices('current'),/nie zgadza/);
+});
+test('explicitly reattached unassigned Bill invoices and externally split purchases remain usable',async()=>{
+ const sale={id:'sale',originKind:'sales',sourceBillId:'sale',ksef_number:'K1'},purchase={id:'purchase',originKind:'purchases',sourceBillId:'cost',ksef_number:'K2'};
+ const invoice={id:'sale',number:'A/1',status:'accepted',ksef_number:'K1',investment_link:{},payload:{source:{app:'robisie',id:'old'}}};
+ const a=await api(async(url,options={})=>response(url.includes('rs_ksef_links')?[{document:sale},{document:purchase}]:JSON.parse(options.body||'{}').action==='document'?invoice:[]));
+ assert.deepEqual(Array.from(await a.stageInvoices('new'),row=>row.id),['sale','purchase']);
+});
+test('failed Bill verification cannot expose a stale invoice for payment',async()=>{
+ const link={id:'sale',originKind:'sales',sourceBillId:'sale',ksef_number:'K1'};
+ const a=await api(async(url,options={})=>{if(JSON.parse(options.body||'{}').action==='document')throw Error('Bill unavailable');return response(url.includes('rs_ksef_links')?[{document:link}]:[]);});
+ await assert.rejects(a.stageInvoices('current'),/Bill unavailable/);
+});

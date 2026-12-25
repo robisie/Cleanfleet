@@ -1,11 +1,11 @@
 {
   "ok": true,
   "prices": {
-    "petrol95": 5.83,
-    "diesel": 6.8
+    "petrol95": 5.69,
+    "diesel": 6.77
   },
-  "as_of": "2026-12-24",
-  "checked_at": "2026-12-24T20:47:26.895Z",
+  "as_of": "2026-12-25",
+  "checked_at": "2026-12-25T20:45:26.411Z",
   "date_kind": "checked",
   "source_updated": "24h temu",
   "currency": "PLN",

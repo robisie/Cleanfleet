@@ -10048,6 +10048,7 @@ function uid(){
           </div>
 
           ${completed?'<div id="f_additional_services" class="field grid-span-2"></div><p id="f_additional_total" aria-live="polite"></p>':''}
+          ${rec ? cfWashHistoryPanelHtml(rec.id) : ''}
           <div class="sheet-actions">
             ${rec ? '<button class="btn btn-danger" id="deleteBtn">Usuń</button>' : ''}
             <button class="btn btn-solid" id="saveBtn">Zatwierdź</button>
@@ -10055,6 +10056,7 @@ function uid(){
         </div>
       </div>`;
     document.getElementById('modalRoot').innerHTML = html;
+    if(rec) cfBindWashHistory(document.getElementById('formOverlay'),rec.id);
     const extrasHost=document.getElementById('f_additional_services');
     if(extrasHost){
       const mountAdditional=catalog=>{if(!extrasHost.isConnected)return;const update=()=>{document.getElementById('f_additional_total').textContent='Razem: '+(Number(document.getElementById('f_koszt').value||0)+Number(extrasHost._editor?.total()||0)).toFixed(2)+' '+(rec.currency||washCurrency);};extrasHost._editor=window.CFAdditionalServices.editor(extrasHost,{items:rec.additional_services||[],catalog,currency:rec.currency||washCurrency,onChange:update});document.getElementById('f_koszt').addEventListener('input',update);update();};
@@ -11196,12 +11198,13 @@ function uid(){
       <h3 class="cf-vehicle-history-title">Historia prań <span>(${washed.length})</span></h3>
       <div class="cf-vehicle-history">${washed.length?washed.slice(0,3).map(r=>`<div class="cf-vehicle-wash"><button type="button" class="cf-vehicle-wash-open" data-wash-detail="${escapeHtml(r.id)}"><strong>${fmtDate(r.data_prania)}</strong><span>Wykonał: ${escapeHtml(r.kto_wykonal||'Nie podano')}</span><small>${r.zatwierdzone?'Zatwierdzone':'Oczekuje na zatwierdzenie'} · ${r.zaplacone?'Zapłacone':'Niezapłacone'}</small></button>${window.CFWashCondition.reveal(r)}</div>`).join(''):'<p class="confirm-text">Ten pojazd nie ma jeszcze zapisanych prań.</p>'}</div>
       <button type="button" class="history-button" id="cfProfileHistory">Pokaż całą historię</button>
-      <div class="cf-vehicle-actions"><button type="button" class="btn btn-solid" id="cfProfileAdd">Dodaj pranie</button>${(cfIsAdmin()||cfIsFleetEmployee())?'<button type="button" class="btn btn-outline" id="cfProfileEdit">Edytuj pojazd</button>':''}<button type="button" class="btn btn-outline" id="cfProfilePdf" title="Pobierz kartę i pełną historię w PDF" aria-label="Pobierz kartę pojazdu w PDF">PDF</button></div>
+      <div class="cf-vehicle-actions"><button type="button" class="btn btn-solid" id="cfProfileAdd">Dodaj pranie</button><button type="button" class="btn btn-outline" id="cfProfileChatHistory">Historia rozmów</button>${(cfIsAdmin()||cfIsFleetEmployee())?'<button type="button" class="btn btn-outline" id="cfProfileEdit">Edytuj pojazd</button>':''}<button type="button" class="btn btn-outline" id="cfProfilePdf" title="Pobierz kartę i pełną historię w PDF" aria-label="Pobierz kartę pojazdu w PDF">PDF</button></div>
     </section>`;
     reportShell('Karta pojazdu','',body);document.querySelector('#reportOverlay .sheet')?.classList.add('cf-profile-sheet');document.getElementById('searchInput').value='';
     // Back is useful for a selection list; a single result is closed with ×.
     if(typeof onBack==='function')cfVehicleBack(onBack);
     document.getElementById('cfProfileAdd').onclick=()=>{closeModal();window.__pendingPlate=plate;openForm(null)};
+    document.getElementById('cfProfileChatHistory').onclick=()=>window.cfOpenChatForPlate?.(plate);
     document.getElementById('cfProfileEdit')?.addEventListener('click',()=>cfOpenVehicleEdit(plate,(updatedPlate)=>cfShowSearchVehicle(updatedPlate||plate,onBack)));
     document.getElementById('cfProfileHistory').onclick=()=>showVehicleHistory(plate,backToCard);
     document.getElementById('cfProfilePdf').onclick=async e=>{
@@ -11214,10 +11217,50 @@ function uid(){
     document.querySelectorAll('[data-wash-detail]').forEach(btn=>btn.onclick=()=>cfShowSearchWash(btn.dataset.washDetail,backToCard));
   }
 
+  const CF_WASH_HISTORY_FIELDS={plate:'Tablica',type:'Typ',brand:'Marka',ordered:'Zlecone',ordered_by:'Kto zlecił',order_date:'Data zlecenia',order_due_date:'Termin wykonania',schedule_status:'Status terminu',schedule_proposed_date:'Proponowany termin',schedule_note:'Uwagi do terminu',notes:'Opis zlecenia',wash_date:'Data prania',performed_by:'Wykonał',completion_notes:'Opis wykonania',cost:'Kwota',order_cost:'Kwota zlecenia',wash_base_cost:'Kwota prania',additional_services:'Usługi dodatkowe',approved:'Zatwierdzone',paid:'Zapłacone',priority:'Priorytet',wash_start_time:'Początek',wash_end_time:'Koniec',duration_hours:'Czas prania',condition_level:'Stan przed praniem',condition_factors:'Cechy zabrudzenia',currency:'Waluta',billing_category:'Grupa rozliczeniowa',billing_company_id:'Spółka rozliczeniowa',company_id:'Firma',schedule_confirmed_at:'Potwierdzono termin',schedule_confirmed_by:'Potwierdził termin'};
+  function cfWashHistoryPanelHtml(id){
+    return `<details class="cf-wash-history" data-wash-history="${escapeHtml(id)}"><summary>Historia zmian wpisu</summary><div class="cf-wash-history-content" aria-live="polite">Rozwiń, aby wczytać historię.</div></details>`;
+  }
+  function cfBindWashHistory(root,id){
+    const details=root?.querySelector('[data-wash-history]');
+    if(!details)return;
+    details.addEventListener('toggle',async()=>{
+      if(!details.open||details.dataset.loaded)return;
+      const target=details.querySelector('.cf-wash-history-content');
+      target.textContent='Wczytywanie historii…';
+      const {data,error}=await cfSupabase.from('cf_wash_record_history').select('id,event_type,actor_id,actor_name,changed_at,changes').eq('wash_record_id',id).order('changed_at',{ascending:false}).order('id',{ascending:false});
+      if(!details.isConnected)return;
+      if(error){target.textContent='Nie udało się wczytać historii: '+error.message;return;}
+      details.dataset.loaded='1';
+      if(!data?.length){target.textContent='Brak zapisanych zmian. Historia starszych wpisów zaczyna się od ich następnej edycji.';return;}
+      target.replaceChildren();
+      const format=value=>value==null?'—':typeof value==='boolean'?(value?'Tak':'Nie'):typeof value==='object'?JSON.stringify(value):String(value);
+      for(const row of data){
+        const article=document.createElement('article');article.className='cf-wash-history-event';
+        const header=document.createElement('strong');
+        const action={created:'Utworzono wpis',updated:'Zmieniono wpis',deleted:'Usunięto wpis'}[row.event_type]||'Zmiana';
+        const actor=row.actor_name||'System';
+        header.textContent=action+' · '+new Date(row.changed_at).toLocaleString('pl-PL')+' · '+actor;
+        if(row.actor_id)header.title=row.actor_id;
+        article.appendChild(header);
+        const changes=row.changes||{};
+        const entries=changes.record?Object.entries(changes.record.new||changes.record.old||{}).filter(([key])=>key in CF_WASH_HISTORY_FIELDS).map(([key,value])=>[key,{old:null,new:value}]):Object.entries(changes);
+        for(const [key,change] of entries){
+          const line=document.createElement('div');line.className='cf-wash-history-field';
+          const label=CF_WASH_HISTORY_FIELDS[key]||key;
+          line.textContent=row.event_type==='created'?`${label}: ${format(change.new)}`:`${label}: ${format(change.old)} → ${format(change.new)}`;
+          article.appendChild(line);
+        }
+        target.appendChild(article);
+      }
+    });
+  }
+
   function cfShowSearchWash(id,onBack){
     const r=records.find(x=>String(x.id)===String(id));if(!r)return;
     const fields=[['Status',cfHistoryStatus(r)],['Przedawnienie',scheduleExpiryText(r)],['Data prania',r.data_prania?fmtDate(r.data_prania):''],['Wykonał',r.kto_wykonal],['Zlecił',r.kto_zlecil],['Kwota',cfWashMoney(r)],['Zatwierdzenie',r.zatwierdzone?'Zatwierdzone':'Oczekuje na zatwierdzenie'],['Płatność',r.zaplacone?'Zapłacone':'Niezapłacone'],['Opis zlecenia',r.uwagi],['Opis wykonania',r.opis_wykonania],['Pranie i usługi dodatkowe',window.CFAdditionalServices?.lines(r)]].filter(x=>String(x[1]??'').trim());
-    reportShell('Szczegóły prania','',`<div class="cf-vehicle-heading"><strong class="record-plate">${escapeHtml(r.tablica)}</strong></div><dl class="cf-vehicle-data">${fields.map(([k,v])=>`<div><dt>${k}</dt><dd style="white-space:pre-line">${escapeHtml(v)}</dd></div>`).join('')}${r.condition_level?`<div><dt>Stan przed praniem</dt><dd>${window.CFWashCondition.reveal(r)}</dd></div>`:''}</dl>`);
+    reportShell('Szczegóły prania','',`<div class="cf-vehicle-heading"><strong class="record-plate">${escapeHtml(r.tablica)}</strong></div><dl class="cf-vehicle-data">${fields.map(([k,v])=>`<div><dt>${k}</dt><dd style="white-space:pre-line">${escapeHtml(v)}</dd></div>`).join('')}${r.condition_level?`<div><dt>Stan przed praniem</dt><dd>${window.CFWashCondition.reveal(r)}</dd></div>`:''}</dl>${cfWashHistoryPanelHtml(r.id)}`);
+    cfBindWashHistory(document.getElementById('reportOverlay'),r.id);
     cfVehicleBack(onBack);
   }
 
@@ -15412,6 +15455,17 @@ function uid(){
 .cf-chat-vehicles{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:5px;}
 .cf-chat-vehicles .cf-chat-vehicle{display:inline-flex;padding:4px 7px;border-radius:8px;background:rgba(25,135,84,.08);font-weight:700;}
 .cf-chat-attachment span{min-width:0;white-space:normal;overflow-wrap:anywhere;}
+.cf-wash-history{margin:16px 0;padding:12px;border:1px solid #d5ded8;border-radius:12px;background:#fafcfb;}
+.cf-wash-history summary{cursor:pointer;font-weight:700;color:#176b37;}
+.cf-wash-history-content{padding-top:10px;font-size:13px;}
+.cf-wash-history-event{padding:10px 0;border-top:1px solid #e4e9e5;}
+.cf-wash-history-event:first-child{border-top:0;}
+.cf-wash-history-field{margin:5px 0;white-space:pre-wrap;overflow-wrap:anywhere;}
+.cf-chat-tabs{display:flex;gap:4px;padding:7px;overflow-x:auto;background:#f7f7f7;border-bottom:1px solid #ddd;flex:none;}
+.cf-chat-tab{flex:none;border:1px solid #d6ddd8;border-radius:9px;background:#fff;padding:6px 9px;cursor:pointer;font:inherit;font-size:12px;}
+.cf-chat-tab.active{background:#dff2e5;border-color:#198754;font-weight:700;}
+.cf-chat-tab-close{margin-left:7px;border:0;background:transparent;cursor:pointer;font-size:16px;line-height:1;}
+.cf-chat-record-context{padding:5px 9px;background:#edf7ef;border-radius:8px;font-size:11px;margin-bottom:5px;cursor:pointer;}
 .cf-chat-fab{position:fixed;right:18px;bottom:82px;width:56px;height:56px;border:0;border-radius:50%;background:#fff;box-shadow:0 4px 18px rgba(0,0,0,.22);z-index:2147483000;display:flex;align-items:center;justify-content:center;font-size:28px;cursor:pointer;touch-action:none;user-select:none;padding:0}
 .cf-chat-fab .cf-chat-badge{position:absolute;right:-2px;top:-2px;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:#d92323;color:#fff;font:700 11px/19px Arial,sans-serif;text-align:center;display:none}
 .cf-chat-panel{position:fixed;right:18px;bottom:150px;width:min(390px,calc(100vw - 28px));height:min(560px,calc(100vh - 190px));background:#fff;border-radius:18px;box-shadow:0 10px 35px rgba(0,0,0,.28);z-index:2147483001;display:none;overflow:hidden;border:1px solid rgba(0,0,0,.12)}
@@ -16707,9 +16761,10 @@ body[data-cf-role="cleanfleet_employee"] .cf-company-context{cursor:pointer;colo
 <button type="button" id="cfChatFab" class="cf-chat-fab" aria-label="Otwórz chat" title="Chat" onclick="window.cfToggleChat && window.cfToggleChat(event)">💬<span id="cfChatBadge" class="cf-chat-badge">0</span></button>
 <div id="cfChatPanel" class="cf-chat-panel" aria-hidden="true">
   <div class="cf-chat-head"><span>💬 Wiadomości CleanFleet</span><button type="button" id="cfChatClose" class="cf-chat-close" aria-label="Zamknij" onclick="window.cfCloseChat && window.cfCloseChat(event)">×</button></div>
+  <div id="cfChatTabs" class="cf-chat-tabs" role="tablist" aria-label="Rozmowy"></div>
   <div id="cfChatStatus" class="cf-chat-status">Łączenie z chatem…</div>
   <div id="cfChatMessages" class="cf-chat-messages"></div>
-  <div id="cfChatAttachment" class="cf-chat-attachment"><span id="cfChatAttachmentText"></span><button type="button" id="cfChatAttachmentClear" aria-label="Usuń powiązanie pojazdu">×</button></div>
+  <div id="cfChatAttachment" class="cf-chat-attachment"><span id="cfChatAttachmentText"></span><button type="button" id="cfChatAttachmentClear" aria-label="Odłącz wpis prania">×</button></div>
   <div class="cf-chat-compose"><textarea id="cfChatInput" class="cf-chat-input" placeholder="Napisz wiadomość…"></textarea><button type="button" id="cfChatSend" class="cf-chat-send" aria-label="Wyślij">➤</button></div>
 </div>
 <script>
@@ -16717,8 +16772,10 @@ body[data-cf-role="cleanfleet_employee"] .cf-company-context{cursor:pointer;colo
 (function(){
   const fab=document.getElementById('cfChatFab'),panel=document.getElementById('cfChatPanel'),input=document.getElementById('cfChatInput'),send=document.getElementById('cfChatSend'),box=document.getElementById('cfChatMessages'),badge=document.getElementById('cfChatBadge'),status=document.getElementById('cfChatStatus');
   if(!fab||!panel)return;
-  let drag=false,moved=false,sx=0,sy=0,ox=0,oy=0,user=null,last=0;
+  let drag=false,moved=false,sx=0,sy=0,ox=0,oy=0,user=null,last=0,activePlate='',openPlates=[],allMessages=[];
   let pendingVehicles=[];
+  const recordLabels=new Map();
+  const tabs=document.getElementById('cfChatTabs');
   const seen=new Set();
   function activeCompanyId(){
     try{
@@ -16731,7 +16788,7 @@ body[data-cf-role="cleanfleet_employee"] .cf-company-context{cursor:pointer;colo
   function updateAttachment(){
     if(Array.isArray(pendingVehicles) && pendingVehicles.length){
       const plates=pendingVehicles.map(v=>v.plate).filter(Boolean);
-      attachmentText.textContent='🚗 '+plates.join(', ')+(plates.length===1?' — wiadomość dotyczy tego pojazdu':` — wiadomość dotyczy ${plates.length} pojazdów`);
+      attachmentText.textContent='🚗 '+plates.join(', ')+(pendingVehicles.length===1&&pendingVehicles[0].id?' · '+(recordLabels.get(pendingVehicles[0].id)||'bieżący wpis prania'):'');
       attachment.classList.add('show');
     }else{
       attachment.classList.remove('show');
@@ -16740,15 +16797,38 @@ body[data-cf-role="cleanfleet_employee"] .cf-company-context{cursor:pointer;colo
   }
   function clearVehicle(){pendingVehicles=[];updateAttachment();}
   attachmentClear?.addEventListener('click',clearVehicle);
+  function drawTabs(){
+    tabs.replaceChildren();
+    for(const plate of ['',...openPlates]){
+      const tab=document.createElement('button');tab.type='button';tab.className='cf-chat-tab'+(activePlate===plate?' active':'');
+      tab.setAttribute('role','tab');tab.setAttribute('aria-selected',String(activePlate===plate));
+      tab.append(document.createTextNode(plate||'Czat ogólny'));
+      tab.addEventListener('click',()=>{activePlate=plate;clearVehicle();drawTabs();showMessages();});
+      if(plate){
+        const close=document.createElement('span');close.className='cf-chat-tab-close';close.textContent='×';close.title='Zamknij zakładkę';
+        close.addEventListener('click',e=>{e.stopPropagation();openPlates=openPlates.filter(p=>p!==plate);if(activePlate===plate){activePlate='';clearVehicle();}drawTabs();showMessages();});
+        tab.append(close);
+      }
+      tabs.append(tab);
+    }
+  }
+  function selectVehicle(plate,recordId=null){
+    const normalized=String(plate||'').trim().toUpperCase();
+    if(!normalized)return;
+    if(!openPlates.includes(normalized))openPlates.push(normalized);
+    activePlate=normalized;
+    pendingVehicles=recordId?[{id:recordId,plate:normalized}]:[];
+    updateAttachment();drawTabs();showMessages();
+  }
   window.cfToggleChat=function(e){
     if(e)e.preventDefault();
     if(moved){moved=false;return;}
     if(panel.classList.contains('open')) window.cfCloseChat(); else window.cfOpenChat();
   };
-  window.cfOpenChat=function(){clearVehicle();panel.classList.add('open');panel.setAttribute('aria-hidden','false');if(window.cfInitSupabase) setTimeout(()=>initChat(),50);setTimeout(()=>input&&input.focus(),60);};
+  window.cfOpenChat=function(){activePlate='';clearVehicle();drawTabs();showMessages();panel.classList.add('open');panel.setAttribute('aria-hidden','false');if(window.cfInitSupabase) setTimeout(()=>initChat(),50);setTimeout(()=>input&&input.focus(),60);};
+  window.cfOpenChatForPlate=function(plate){selectVehicle(plate);panel.classList.add('open');panel.setAttribute('aria-hidden','false');if(window.cfInitSupabase)setTimeout(()=>initChat(),50);};
   window.cfOpenChatForRecord=function(recordId,plate){
-    pendingVehicles=[{id:recordId,plate:plate||''}];
-    updateAttachment();
+    selectVehicle(plate,recordId);
     panel.classList.add('open');
     panel.setAttribute('aria-hidden','false');
     if(window.cfInitSupabase) setTimeout(()=>initChat(),50);
@@ -16756,8 +16836,11 @@ body[data-cf-role="cleanfleet_employee"] .cf-company-context{cursor:pointer;colo
   };
   window.cfOpenChatForRecords=function(items){
     pendingVehicles=(Array.isArray(items)?items:[])
-      .map(x=>({id:x?.id||null,plate:String(x?.plate||'').trim()}))
+      .map(x=>({id:x?.id||null,plate:String(x?.plate||'').trim().toUpperCase()}))
       .filter(x=>x.plate);
+    for(const vehicle of pendingVehicles)if(!openPlates.includes(vehicle.plate))openPlates.push(vehicle.plate);
+    activePlate=pendingVehicles[0]?.plate||'';
+    drawTabs();showMessages();
     updateAttachment();
     panel.classList.add('open');
     panel.setAttribute('aria-hidden','false');
@@ -16801,7 +16884,7 @@ body[data-cf-role="cleanfleet_employee"] .cf-company-context{cursor:pointer;colo
       const companyId=activeCompanyId();
       if(!companyId){
         status.textContent='Chat: brak aktywnej firmy';
-        box.innerHTML=''; seen.clear(); last=0;
+        box.innerHTML=''; seen.clear(); last=0;allMessages=[];
         return;
       }
 
@@ -16809,13 +16892,16 @@ body[data-cf-role="cleanfleet_employee"] .cf-company-context{cursor:pointer;colo
       let errText='';
 
       try{
-        const direct=await d.from('cf_messages')
-          .select('id,sender_user_id,sender_name,body,created_at,plate,wash_record_id,plates,wash_record_ids,company_id')
-          .eq('company_id',companyId)
-          .order('created_at',{ascending:true})
-          .limit(200);
-        if(direct.error) errText=direct.error.message||String(direct.error);
-        else rows=direct.data||[];
+        for(let offset=0;;offset+=1000){
+          const direct=await d.from('cf_messages')
+            .select('id,sender_user_id,sender_name,body,created_at,plate,wash_record_id,plates,wash_record_ids,company_id')
+            .eq('company_id',companyId)
+            .order('created_at',{ascending:true}).order('id',{ascending:true})
+            .range(offset,offset+999);
+          if(direct.error){errText=direct.error.message||String(direct.error);break;}
+          rows.push(...(direct.data||[]));
+          if((direct.data||[]).length<1000)break;
+        }
       }catch(e){
         errText=e?.message||String(e);
       }
@@ -16839,25 +16925,36 @@ body[data-cf-role="cleanfleet_employee"] .cf-company-context{cursor:pointer;colo
       box.innerHTML='';
       seen.clear();
       last=0;
-      for(const m of rows){
-        try{ seen.add(m.id); render(m); }
-        catch(e){ console.error('CleanFleet chat render:',e,m); }
-      }
+      allMessages=rows;
+      for(const m of rows)seen.add(m.id);
       if(rows.length) last=new Date(rows[rows.length-1].created_at).getTime();
-
-      if(rows.length){
-        status.textContent=`Wspólny chat · ${rows.length} wiadomości`;
-      }else if(errText){
-        status.textContent='Chat: '+errText;
-      }else{
-        status.textContent='Wspólny chat · brak wiadomości';
+      const ids=[...new Set(rows.flatMap(m=>[m.wash_record_id,...(m.wash_record_ids||[])].filter(Boolean)))];
+      recordLabels.clear();
+      if(ids.length){
+        const linked=await d.from('wash_records').select('id,order_date,wash_date').in('id',ids);
+        for(const record of linked.data||[]){
+          const date=record.order_date||record.wash_date;
+          recordLabels.set(record.id,(date?'Wpis z '+new Date(date+'T00:00:00').toLocaleDateString('pl-PL'):'Wpis prania')+' · '+record.id.slice(0,8));
+        }
       }
-      box.scrollTop=box.scrollHeight;
+      updateAttachment();drawTabs();showMessages();
+      if(!rows.length&&errText){
+        status.textContent='Chat: '+errText;
+      }
       badge.style.display='none';
     }catch(e){
       console.error('CleanFleet chat load:',e);
       status.textContent='Chat: '+(e?.message||'błąd ładowania historii');
     }
+  }
+  function messagePlates(m){return (Array.isArray(m.plates)&&m.plates.length?m.plates:(m.plate?[m.plate]:[])).map(p=>String(p).trim().toUpperCase()).filter(Boolean);}
+  function showMessages(){
+    if(!box)return;
+    box.replaceChildren();
+    const visible=allMessages.filter(m=>{const plates=messagePlates(m);return activePlate?plates.includes(activePlate):!plates.length;});
+    for(const m of visible)render(m);
+    status.textContent=(activePlate?'Pojazd '+activePlate:'Czat ogólny')+' · '+visible.length+' wiadomości';
+    box.scrollTop=box.scrollHeight;
   }
   function render(m){
     const mine=m.sender_user_id===user?.id,d=document.createElement('div');
@@ -16868,7 +16965,7 @@ body[data-cf-role="cleanfleet_employee"] .cf-company-context{cursor:pointer;colo
     const b=document.createElement('div');
     b.className='cf-chat-bubble';
 
-    const plates=(Array.isArray(m.plates)&&m.plates.length?m.plates:(m.plate?[m.plate]:[])).filter(Boolean);
+    const plates=messagePlates(m);
     const ids=(Array.isArray(m.wash_record_ids)&&m.wash_record_ids.length?m.wash_record_ids:(m.wash_record_id?[m.wash_record_id]:[]));
 
     if(plates.length){
@@ -16880,6 +16977,8 @@ body[data-cf-role="cleanfleet_employee"] .cf-company-context{cursor:pointer;colo
         v.textContent='🚗 '+plate;
         const recordId=ids[idx]||null;
         if(recordId){
+          v.classList.add('cf-chat-record-context');
+          v.textContent='🚗 '+plate+' · '+(recordLabels.get(recordId)||'Wpis prania');
           v.title='Otwórz wpis pojazdu';
           v.addEventListener('click',()=>{
             window.cfCloseChat?.();
@@ -16924,11 +17023,12 @@ async function sendMessage(){
   const name=role==='admin'?'Michał - CleanFleet':(user.user_metadata?.full_name||user.user_metadata?.name||user.email||'Użytkownik');
   const payload={sender_user_id:user.id,sender_name:name,body:text,company_id:activeCompanyId()};
 
-  if(Array.isArray(pendingVehicles) && pendingVehicles.length){
-    const plates=pendingVehicles.map(v=>v.plate).filter(Boolean);
-    const ids=pendingVehicles.map(v=>v.id||null);
+  if(activePlate){
+    const selected=pendingVehicles.length?pendingVehicles:[{id:null,plate:activePlate}];
+    const plates=selected.map(v=>v.plate).filter(Boolean);
+    const ids=selected.map(v=>v.id||null);
     payload.plates=plates;
-    payload.wash_record_ids=ids.filter(Boolean);
+    payload.wash_record_ids=ids;
     if(plates.length===1){
       payload.plate=plates[0];
       if(ids[0]) payload.wash_record_id=ids[0];
@@ -16942,7 +17042,6 @@ async function sendMessage(){
   send.disabled=false;
   if(r.error){status.textContent='Nie wysłano: '+r.error.message;return;}
   input.value='';
-  clearVehicle();
   await load();
   cfSendChatPush(r.data);
 }
@@ -16960,17 +17059,18 @@ async function sendMessage(){
     const wasNearBottom=(box.scrollHeight-box.scrollTop-box.clientHeight)<80;
     r.data.forEach(m=>{
       if(seen.has(m.id))return;
-      seen.add(m.id);render(m);
+      seen.add(m.id);allMessages.push(m);
       last=Math.max(last,new Date(m.created_at).getTime());
       if(m.sender_user_id!==user.id&&!panel.classList.contains('open')){
         badge.textContent='!';badge.style.display='block';
       }
     });
-    if(panel.classList.contains('open')&&wasNearBottom)box.scrollTop=box.scrollHeight;
+    if(panel.classList.contains('open')){const scroll=box.scrollTop;showMessages();if(!wasNearBottom)box.scrollTop=scroll;}
   }
   window.cfReloadChatForCompany=async function(){
     last=0;
     seen.clear();
+    allMessages=[];openPlates=[];activePlate='';clearVehicle();drawTabs();
     box.innerHTML='';
     badge.style.display='none';
     if(user) await load();

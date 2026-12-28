@@ -12,7 +12,7 @@ const TABLES = [
   'cf_user_activity_daily','cf_user_presence','companies','company_users',
   'invoice_items','invoices','notification_log','push_notification_log',
   'push_subscriptions','user_roles','vehicles','cf_vehicle_archive_requests','wash_change_requests',
-  'wash_record_photos','wash_records','website_content','website_events'
+  'wash_record_photos','wash_records','cf_wash_record_history','website_content','website_events'
 ] as const;
 const ALLOWED_ORIGINS = new Set(['https://cleanfleet.pl','https://www.cleanfleet.pl']);
 const PROJECT_URL = Deno.env.get('SUPABASE_URL')!;
@@ -60,7 +60,9 @@ Deno.serve(async req=>{
       const project=new URL(PROJECT_URL).hostname.split('.')[0];
       if(source?.format!=='CleanFleet Unified Backup v2'||source.project!==project||!source.tables||
          !Array.isArray(source.objects)||source.objects.length||source.localPhotos||
-         TABLES.some(name=>!Array.isArray(source.tables[name]))||source.tables.wash_record_photos.length)
+         TABLES.some(name=>name!=='cf_wash_record_history'&&!Array.isArray(source.tables[name]))||
+         (source.tables.cf_wash_record_history!=null&&!Array.isArray(source.tables.cf_wash_record_history))||
+         source.tables.wash_record_photos.length)
         return json({error:'Niekompletny backup lub inny projekt.'},400,origin);
       if(!['preview','restore'].includes(request.action))return json({error:'Nieznana operacja.'},400,origin);
       const sections=(globalThis as any).CFBackupSections;
@@ -69,13 +71,13 @@ Deno.serve(async req=>{
         const current:Record<string,unknown[]>={};
         for(const name of TABLES)current[name]=(await tx.unsafe(`SELECT * FROM public.${name}`))
           .sort((a:unknown,b:unknown)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
-        const operations=sections.planRestore(source.tables,current,request.selection,user.id);
+        const operations=sections.planRestore({...source.tables,cf_wash_record_history:source.tables.cf_wash_record_history||[]},current,request.selection,user.id);
         const targetUsers=await tx.unsafe('SELECT id FROM auth.users');
         const knownUsers=new Set(targetUsers.map((x:{id:string})=>String(x.id)));
         for(const op of operations){
           const rows=op.action==='merge'?Object.values(op.tables).flat():op.action==='insert'?op.rows:[];
           for(const row of rows as Array<Record<string,unknown>>){
-            for(const key of ['user_id','created_by','sender_user_id','recipient_user_id','requested_by','reviewed_by']){
+            for(const key of ['user_id','created_by','sender_user_id','recipient_user_id','requested_by','reviewed_by','actor_id']){
               if(row[key]&&!knownUsers.has(String(row[key])))throw new Error('Brakuje konta użytkownika dla pola '+key+'.');
             }
           }

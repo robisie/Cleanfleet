@@ -9,7 +9,7 @@ const TABLES = [
   'cf_user_activity_daily','cf_user_presence','companies','company_users',
   'invoice_items','invoices','notification_log','push_notification_log',
   'push_subscriptions','user_roles','vehicles','cf_vehicle_archive_requests','wash_change_requests',
-  'wash_record_photos','wash_records','website_content','website_events'
+  'wash_record_photos','wash_records','cf_wash_record_history','website_content','website_events'
 ] as const;
 const ALLOWED_ORIGINS = new Set(['https://cleanfleet.pl','https://www.cleanfleet.pl']);
 const PROJECT_URL = Deno.env.get('SUPABASE_URL')!;

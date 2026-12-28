@@ -5,10 +5,10 @@
     'cf_earning_rules','cf_earnings_security','cf_user_presence','cf_user_activity_daily',
     'cf_client_errors','push_subscriptions','billing_companies','vehicles','wash_records',
     'cf_reminders','cf_tax_payments','cf_purchases','cf_earnings','cf_notifications',
-    'cf_messages','invoices','invoice_items','notification_log','push_notification_log',
+    'cf_messages','invoices','invoice_items','notification_log','push_notification_log','cf_wash_record_history',
     'wash_change_requests','website_content','website_events'];
   const RESTORABLE=new Set([...ADMIN_ORDER,'wash_record_photos']);
-  const IDENTITY_TABLES=new Set(['cf_client_errors','notification_log','website_events']);
+  const IDENTITY_TABLES=new Set(['cf_client_errors','notification_log','website_events','cf_wash_record_history']);
   function keyFor(table){return PK[table]||['id'];}
   function safeTable(table){if(!RESTORABLE.has(table))throw new Error('Nieobsługiwana tabela: '+table);return 'public.'+table;}
   async function deleteRow(tx,table,row){
@@ -63,6 +63,7 @@
   }
   async function applyRestore(tx,operations,currentNotifications){
     if(!Array.isArray(currentNotifications))throw new Error('Brak migawki powiadomień.');
+    await tx.unsafe("SELECT set_config('cf.restore_in_progress','on',true)");
     const stats={deleted:0,inserted:0,updated:0};
     const replaced=new Set(operations.filter(op=>op.action==='delete'&&op.table==='cf_notifications').flatMap(op=>op.rows.map(row=>String(row.id))));
     const restoredNotifications=operations.flatMap(op=>op.action==='insert'&&op.table==='cf_notifications'?op.rows:

@@ -16787,6 +16787,16 @@ body[data-cf-role="cleanfleet_employee"] .cf-company-context{cursor:pointer;colo
   let pendingVehicles=[];
   const recordLabels=new Map();
   const tabs=document.getElementById('cfChatTabs');
+  function chatRecordLabel(record,invoiceNumbers=[]){
+    const formatDate=value=>value?new Date(String(value).slice(0,10)+'T00:00:00').toLocaleDateString('pl-PL'):'';
+    const ordered=formatDate(record.order_date||record.created_at);
+    const washed=formatDate(record.wash_date);
+    const due=formatDate(record.order_due_date);
+    let label=washed?'Pranie '+washed+(ordered?' · zlecono '+ordered:''):
+      'Zlecenie'+(ordered?' '+ordered:'')+(due?' · termin '+due:' · bez ustalonego terminu');
+    if(invoiceNumbers.length)label+=' · '+(invoiceNumbers.length===1?'faktura ':'faktury ')+invoiceNumbers.join(', ');
+    return label;
+  }
   const seen=new Set();
   function activeCompanyId(){
     try{
@@ -16942,10 +16952,22 @@ body[data-cf-role="cleanfleet_employee"] .cf-company-context{cursor:pointer;colo
       const ids=[...new Set(rows.flatMap(m=>[m.wash_record_id,...(m.wash_record_ids||[])].filter(Boolean)))];
       recordLabels.clear();
       if(ids.length){
-        const linked=await d.from('wash_records').select('id,order_date,wash_date').in('id',ids);
+        const [linked,items]=await Promise.all([
+          d.from('wash_records').select('id,order_date,order_due_date,wash_date,created_at').in('id',ids),
+          d.from('invoice_items').select('wash_record_id,invoice_id').in('wash_record_id',ids)
+        ]);
+        const invoiceIds=[...new Set((items.data||[]).map(item=>item.invoice_id).filter(Boolean))];
+        const invoices=invoiceIds.length?await d.from('invoices').select('id,invoice_number').in('id',invoiceIds):{data:[]};
+        const invoiceById=new Map((invoices.data||[]).map(invoice=>[invoice.id,invoice.invoice_number]));
+        const invoiceByRecord=new Map();
+        for(const item of items.data||[]){
+          const number=invoiceById.get(item.invoice_id);
+          if(!number)continue;
+          if(!invoiceByRecord.has(item.wash_record_id))invoiceByRecord.set(item.wash_record_id,new Set());
+          invoiceByRecord.get(item.wash_record_id).add(number);
+        }
         for(const record of linked.data||[]){
-          const date=record.order_date||record.wash_date;
-          recordLabels.set(record.id,(date?'Wpis z '+new Date(date+'T00:00:00').toLocaleDateString('pl-PL'):'Wpis prania')+' · '+record.id.slice(0,8));
+          recordLabels.set(record.id,chatRecordLabel(record,[...(invoiceByRecord.get(record.id)||[])]));
         }
       }
       updateAttachment();drawTabs();showMessages();

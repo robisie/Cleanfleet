@@ -16809,7 +16809,7 @@ body[data-cf-role="cleanfleet_employee"] .cf-company-context{cursor:pointer;colo
   function updateAttachment(){
     if(Array.isArray(pendingVehicles) && pendingVehicles.length){
       const plates=pendingVehicles.map(v=>v.plate).filter(Boolean);
-      attachmentText.textContent='🚗 '+plates.join(', ')+(pendingVehicles.length===1&&pendingVehicles[0].id?' · '+(recordLabels.get(pendingVehicles[0].id)||'bieżący wpis prania'):'');
+      attachmentText.textContent='🚗 '+plates.join(', ')+(pendingVehicles.length===1&&pendingVehicles[0].id?' · Zobacz wpis':'');
       attachment.classList.add('show');
     }else{
       attachment.classList.remove('show');
@@ -17011,7 +17011,7 @@ body[data-cf-role="cleanfleet_employee"] .cf-company-context{cursor:pointer;colo
         const recordId=ids[idx]||null;
         if(recordId){
           v.classList.add('cf-chat-record-context');
-          v.textContent='🚗 '+plate+' · '+(recordLabels.get(recordId)||'Wpis prania');
+          v.textContent='🚗 '+plate+' · Zobacz wpis';
           v.title='Otwórz wpis pojazdu';
           v.addEventListener('click',()=>{
             window.cfCloseChat?.();

@@ -15476,6 +15476,17 @@ function uid(){
   @media(max-width:600px){.cf-chat-panel{height:min(620px,calc(100dvh - 165px - env(safe-area-inset-bottom)));}}
 }
 
+/* Na telefonie nagłówek czatu musi pozostać poniżej paska systemowego. */
+@media(max-width:600px){
+  .cf-chat-panel{
+    top:max(58px, calc(env(safe-area-inset-top) + 12px));
+    bottom:calc(140px + env(safe-area-inset-bottom));
+    height:auto;
+  }
+  .cf-chat-head{min-height:52px;box-sizing:border-box;padding:4px 8px 4px 14px;}
+  .cf-chat-close{width:44px;height:44px;min-width:44px;display:grid;place-items:center;touch-action:manipulation;}
+}
+
 
 /* CleanFleet v1.18.8 — rozbudowane koszty i podsumowania */
 .cf-company-overlay{

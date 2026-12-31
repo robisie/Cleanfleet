@@ -34,3 +34,19 @@ test('quick report separates wash, named extra and total in both preview values 
  h.adminPdfSourceTable(doc,{rows,sourceRowCount:1,cfg:{columns:['completion_notes','final_cost']},fields:{completion_notes:{label:'Opis'},final_cost:{label:'Kwota'}}},30,null);
  assert.deepEqual(Array.from(body,row=>typeof row[1]==='object'?row[1].content:row[1]),['400,00 PLN','100,00 PLN','500,00 PLN']);assert.equal(body[1][0],'Usługa dodatkowa — Demontaż i pranie zasłon');
 });
+test('quick PDF cards count original washes and sum final amounts without mixing currencies',()=>{
+ const root={CFReportEngine:engine};
+ const source=fs.readFileSync(require.resolve('../app/reports-ui.js'),'utf8').replace('root.CFReports={','root.quickSummaryTest={quickWashSummary,quickServiceRows};root.CFReports={');
+ vm.runInNewContext(source,{window:root});
+ const washes=[
+  {id:'1',wash_start_time:'08:00',wash_end_time:'11:20',approved:true,cost:500,currency:'PLN',wash_base_cost:400,additional_services:[{name:'Zasłony',price:100}]},
+  {id:'2',duration_hours:1.5,paid:true,cost:100,currency:'EUR'},
+  {id:'3',approved:false,paid:false,cost:200,currency:'PLN'}
+ ];
+ const summary=root.quickSummaryTest.quickWashSummary(washes,'2026-12-28','2026-12-30');
+ assert.equal(root.quickSummaryTest.quickServiceRows(washes).length,5);
+ assert.deepEqual(Array.from(summary.cards,c=>c.valueText),['2026-12-28 – 2026-12-30','3','4 godz. 50 min','500,00 PLN\n100,00 EUR']);
+ assert.match(summary.note,/Czas: 2 z 3/);
+ assert.match(summary.note,/Kwota: 2 z 3/);
+ assert.equal(root.quickSummaryTest.quickWashSummary([{wash_start_time:'23:30',wash_end_time:'00:15',approved:true,cost:0}],'2026-12-30','2026-12-30').cards[2].valueText,'0 godz. 45 min');
+});

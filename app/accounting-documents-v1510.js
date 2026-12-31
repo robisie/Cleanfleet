@@ -11,13 +11,14 @@
   let bankResults = [];
   let bankRun = 0;
   let bankBusy = false;
+  let bankSyncWarnings = [];
   let reviewRevision=0,reviewState=null;const purchaseAttachments=new Map();
   function invalidateReview(){reviewRevision++;reviewState=null;document.getElementById('cfAccountingReview')?.replaceChildren();const button=document.getElementById('cfAccountingAllConfirm');if(button)button.hidden=true;}
   const bankElement = id => document.getElementById('cfAccountingBank' + id);
   function bankStatus(message) {const el=bankElement('Status');if(el)el.textContent=message;}
   function resetBank() {
     invalidateReview();
-    bankRun++;bankBusy=false;bankResults=[];
+    bankRun++;bankBusy=false;bankResults=[];bankSyncWarnings=[];
     bankElement('Results')?.replaceChildren();
     for(const id of ['Convert','Input','Number','Encoding']){const el=bankElement(id);if(el)el.disabled=false;}
   }
@@ -47,7 +48,17 @@
         accounts.add(statement.account);converted.push({month,statement,bytes:output,filename:'mbank-'+month+'-'+statement.account.slice(-8)+'.txt'});
       }
       if(run!==bankRun || !isAdmin())return;
-      bankResults=converted;const list=bankElement('Results');
+      bankResults=converted;
+      for(const file of bankFiles){
+        if(run!==bankRun||!isAdmin())return;
+        try{
+          if(!window.CFBankFinanceSync)throw Error('Odśwież aplikację — brakuje synchronizacji finansów.');
+          const result=await window.CFBankFinanceSync.sync(file,file.name,{period:month});
+          if(result.warning)bankSyncWarnings.push(file.name+': '+result.warning);
+        }catch(error){bankSyncWarnings.push(file.name+': '+error.message);}
+      }
+      if(run!==bankRun||!isAdmin())return;
+      const list=bankElement('Results');
       for(const [index,result] of converted.entries()) {
         const s=result.statement,bank=window.CFMBankMT940,entry=document.createElement('div');entry.className='cf-bank-result';
         const name=document.createElement('strong');name.textContent='Rachunek …'+s.account.slice(-8)+' · '+s.currency;
@@ -55,7 +66,7 @@
         const button=document.createElement('button');button.type='button';button.className='cf-ksef-download';button.dataset.bankDownload=String(index);button.textContent='Pobierz MT940 (.txt)';
         entry.append(name,summary,button);list.appendChild(entry);
       }
-      bankStatus('Gotowe: '+converted.length+' '+(converted.length===1?'plik MT940':'pliki MT940')+'. Salda wszystkich operacji są zgodne.');return true;
+      bankStatus('Gotowe: '+converted.length+' '+(converted.length===1?'plik MT940':'pliki MT940')+'. Salda wszystkich operacji są zgodne.'+(bankSyncWarnings.length?' Uwaga — synchronizacja finansów: '+bankSyncWarnings.join(' '):' Finanse uzupełnione.'));return true;
     }catch(error){bankResults=[];bankStatus(error.message || 'Nie udało się przekonwertować CSV.');}
     finally{if(run===bankRun){bankBusy=false;for(const id of ['Convert','Input','Number','Encoding'])bankElement(id).disabled=false;}}
   }
@@ -346,7 +357,7 @@
       if(!organizer.length && !organizerPurchases.length && !purchaseFiles.length && !bank.length && !mail.length && !Object.values(ksef).some(result=>result?.count>0))throw new Error('Przygotuj dokumenty lub zaznacz załączniki, zanim pobierzesz paczkę.');
       const result=await window.CFAccountingPackage.build({month,ksef,organizerFiles:organizer,organizerPurchaseFiles:organizerPurchases,purchaseFiles,bankResults:bank,mailFiles:mail,signal:controller.signal,onProgress:allStatus,reviewReport:wizardActive?wizardReport():''});check();
       const url=URL.createObjectURL(new Blob([result.bytes],{type:'application/zip'})),link=document.createElement('a');link.href=url;link.download='Dokumenty-'+month+'.zip';document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);
-      allElement('Confirm').hidden=true;const c=result.counts;allStatus('ZIP gotowy. KSeF: '+c.purchases+' zakupowych i '+c.sales+' sprzedażowych. Zakupowe spoza KSeF: '+c.externalPurchases+' PDF. mOrganizer — sprzedażowe: '+c.organizer+' PDF. MT940: '+c.bank+'. Poczta: '+c.mail+' załączników. Raport kasowy: pusty folder.');return true;
+      allElement('Confirm').hidden=true;const c=result.counts;allStatus('ZIP gotowy. KSeF: '+c.purchases+' zakupowych i '+c.sales+' sprzedażowych. Zakupowe spoza KSeF: '+c.externalPurchases+' PDF. mOrganizer — sprzedażowe: '+c.organizer+' PDF. MT940: '+c.bank+'. Poczta: '+c.mail+' załączników. Raport kasowy: pusty folder.'+([...bankSyncWarnings,...(window.CFAccountingMail?.getState?.().warnings||[])].length?' Uwaga — synchronizacja finansów: '+[...bankSyncWarnings,...(window.CFAccountingMail?.getState?.().warnings||[])].join(' '):''));return true;
     }catch(error){allStatus(error.name==='AbortError'?'Anulowano przygotowanie paczki.':'Nie utworzono wspólnego ZIP: '+error.message);}
     finally{if(allRun===controller){allRun=null;allBusy(false);}}
   }

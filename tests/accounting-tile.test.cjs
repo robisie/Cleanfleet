@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const html=fs.readFileSync('app/index.html','utf8');
-const renderer=html.slice(html.indexOf('function cfRenderCompanyChooser(){'),html.indexOf('\nconst CF_REMINDER_CATEGORIES'));
+const renderer=html.slice(html.indexOf('function cfRenderCompanyChooser(){'),html.indexOf('\n// The reminder workspace'));
 for(const width of [390,820,1280])for(const hasCompanies of [false,true])for(const admin of [true,false]){
  test(`Pack entry replaces accounting tile for admin at ${width}px, companies=${hasCompanies}`,()=>{
   const grid={innerHTML:'',querySelectorAll:()=>[]};const noop=()=>{};

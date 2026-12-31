@@ -255,24 +255,24 @@ function quickWashMinutes(start,end,hours){
  return last<first?last+1440-first:last-first;
 }
 function quickWashSummary(rows,from,to){
- let minutes=0,timed=0,priced=0,extraCount=0,extraIgnored=0,extraWithoutPrice=0;
+ let minutes=0,timed=0,priced=0,extraCount=0,extraNotInFinal=0,extraWithoutPrice=0;
  const totals=new Map(),extraTotals=new Map();
  for(const row of rows){
   const duration=quickWashMinutes(row.wash_start_time,row.wash_end_time,row.duration_hours);
   if(Number.isFinite(duration)&&duration>=0){minutes+=duration;timed++;}
   const amount=(row.approved||row.paid)?E.number(row.cost):null;
   const extras=Array.isArray(row.additional_services)?row.additional_services:[];
+  const currency=String(row.currency||'PLN').toUpperCase();
   if(amount!==null){
-   const currency=String(row.currency||'PLN').toUpperCase();
    totals.set(currency,(totals.get(currency)||0)+Math.round(amount*100));
    priced++;
-   for(const item of extras){
-    extraCount++;
-    const price=E.number(item?.price);
-    if(price===null){extraWithoutPrice++;continue;}
-    extraTotals.set(currency,(extraTotals.get(currency)||0)+Math.round(price*100));
-   }
-  }else extraIgnored+=extras.length;
+  }else extraNotInFinal+=extras.length;
+  for(const item of extras){
+   extraCount++;
+   const price=E.number(item?.price);
+   if(price===null){extraWithoutPrice++;continue;}
+   extraTotals.set(currency,(extraTotals.get(currency)||0)+Math.round(price*100));
+  }
  }
  const rounded=Math.round(minutes),hours=Math.floor(rounded/60),remainder=rounded%60;
  const moneyLines=amounts=>[...amounts].sort(([a],[b])=>a==='PLN'?-1:b==='PLN'?1:a.localeCompare(b,'pl'))
@@ -283,15 +283,15 @@ function quickWashSummary(rows,from,to){
  const notes=[];
  if(timed<rows.length)notes.push('Czas: '+timed+' z '+rows.length+' prań ma zapisany czas.');
  if(priced<rows.length)notes.push('Kwota: '+priced+' z '+rows.length+' prań ma kwotę finalną.');
- if(extraIgnored)notes.push('Dodatki bez kwoty finalnej: '+extraIgnored+' — pominięte w sumie.');
- if(extraWithoutPrice)notes.push('Dodatki bez ceny: '+extraWithoutPrice+' — pominięte w sumie.');
+ if(extraNotInFinal)notes.push('Dodatki bez kwoty finalnej: '+extraNotInFinal+' — ich ceny nie są jeszcze wliczone w łączną kwotę finalną.');
+ if(extraWithoutPrice)notes.push('Dodatki bez ceny: '+extraWithoutPrice+' — pominięte w sumie dodatków.');
  return {
   cards:[
    {label:'Zakres dat',valueText:from===to?from:from+' – '+to},
    {label:'Wykonane prania',valueText:String(rows.length)},
    {label:'Łączny czas',valueText:timed?hours+' godz. '+String(remainder).padStart(2,'0')+' min':'—'},
    {label:'Łączna kwota finalna',valueText:totalAmount}
-  ],additionalSummary:'W tym usługi dodatkowe: '+extraCount+' '+extraWord+(extraAmount?' · '+extraAmount:''),note:notes.join(' ')
+  ],additionalSummary:'Usługi dodatkowe: '+extraCount+' '+extraWord+(extraAmount?' · '+extraAmount:''),note:notes.join(' ')
  };
 }
 async function prepareQuickWashReport(b,{from,to,companyId=null,columns:selectedColumns=quickWashColumns}){

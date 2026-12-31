@@ -3,8 +3,9 @@ import {ImapFlow} from 'npm:imapflow@2.2.1';
 import {BANK_SENDER,BANK_SUBJECT,attachments,matchesBankMessage,selectableFolders,resolveFolder,MAX_PART} from './mail.js';
 import {createStateCodec} from './crypto.js';
 import {openAccount,seal} from './vault.js';
-import {bankPeriod} from './import.mjs';
+import {bankPeriod,mergeStatement} from './import.mjs';
 import {createStatementSaver,csvBatch} from './sync.mjs';
+import {replayStatements} from './backfill.mjs';
 import '../../../app/mbank-mt940.js';
 import {reconcileBillPayments} from '../_shared/bill-bank-match.js';
 import {invoiceAmount} from '../cleanfleet-bill/invoice.js';
@@ -24,7 +25,7 @@ async function parsePdf(bytes:Uint8Array,password:string){
   (globalThis as any).pdfjsWorker={WorkerMessageHandler:worker.WorkerMessageHandler};
   const task=pdf.getDocument({data:bytes.slice(),password,isEvalSupported:false,useSystemFonts:false,disableFontFace:true});
   let doc;
-  try{doc=await task.promise;if(doc.numPages>100)throw Error('Wyciąg przekracza 100 stron.');const pages=[];for(let i=1;i<=doc.numPages;i++){const page=await doc.getPage(i);pages.push(P.rowsFromItems((await page.getTextContent()).items));}return P.parsePages(pages);}
+  try{doc=await task.promise;if(doc.numPages>100)throw Error('Wyciąg przekracza 100 stron.');const pages=[];for(let i=1;i<=doc.numPages;i++){const page=await doc.getPage(i);pages.push(P.rowsFromItems((await page.getTextContent()).items));}const parsed=P.parsePages(pages);parsed.bankSummary=pages.flat().filter((r:any)=>/suma|uznani|obciążeń|obciązenia|saldo|obroty|liczba operacji/i.test(r.text)).map((r:any)=>r.text);return parsed;}
   catch(e){if((e as any).name==='PasswordException')throw Error('Hasło do wyciągu PDF jest wymagane albo nieprawidłowe. Uzupełnij je w Moje finanse → Automatyzacja.');throw e;}
   finally{if(doc)await doc.destroy();else await task.destroy();}
 }
@@ -85,6 +86,34 @@ async function run(settings:any,dry=false){
     return {ok:stats.errors===0,...stats};
   }finally{try{client?.close();}catch{}if(!dry)check(await db.from('pack_bank_mail_settings').update({locked_until:null}).eq('user_id',uid));}
 }
+async function backfill(uid:string,body:any){
+  if(!/^[a-f0-9-]{36}$/.test(uid||''))throw Error('Nieprawidłowy właściciel finansów.');
+  const dryRun=body.dry_run!==false,offset=Number(body.offset||0);
+  if(!Number.isInteger(offset)||offset<0)throw Error('Nieprawidłowy zakres plików.');
+  const settings=check(await db.from('pack_bank_mail_settings').select('*').eq('user_id',uid).single());
+  const claimed=check(await db.from('pack_bank_mail_settings').update({locked_until:new Date(Date.now()+300000).toISOString()}).eq('user_id',uid).or('locked_until.is.null,locked_until.lt.'+new Date().toISOString()).select('user_id'));
+  if(!claimed.length)return {busy:true};
+  try{
+    let inspectionState:any;
+    const summarize=async()=>{
+      const row=check(await db.from('cf_payment_vaults').select('envelope,revision').eq('user_id',uid).single());
+      const {state}=await openAccount(row.envelope);inspectionState=state;
+      return {revision:row.revision,imports:state.imports.length,transactions:state.transactions.length,incomes:(state.incomes||[]).length,months:[...new Set(state.imports.map((i:any)=>i.from?.slice(0,7)).filter(Boolean))].sort()};
+    };
+    const before=await summarize();
+    const password=settings.password_ciphertext?(await passwordCodec.open(settings.password_ciphertext,uid,'bank-pdf')).password:'';
+    const files=check(await db.from('pack_bank_mail_files').select('*').eq('user_id',uid).ilike('filename','%.pdf').order('period',{ascending:true}).order('id',{ascending:true}).range(offset,offset+(dryRun?7:0)));
+    const result=await replayStatements(files,{
+      dryRun,validate:(batch:any)=>mergeStatement(inspectionState,batch,P),
+      read:async(file:any)=>new Uint8Array(await check(await db.storage.from(bucket).download(file.storage_path)).arrayBuffer()),
+      parse:(bytes:Uint8Array)=>parsePdf(bytes,password),
+      save:(batch:any)=>saveStatement(uid,batch),
+      mark:async(file:any,status:string,last_error:string|null)=>{check(await db.from('pack_bank_mail_files').update({status,last_error,...(status==='imported'?{imported_at:new Date().toISOString()}:{})}).eq('id',file.id).eq('user_id',uid));}
+    });
+    if(!dryRun){const pending=check(await db.from('pack_bank_mail_files').select('id').eq('user_id',uid).eq('status','needs_attention').ilike('filename','%.pdf').limit(1));check(await db.from('pack_bank_mail_settings').update({last_error:pending.length?'Część wyciągów wymaga sprawdzenia.':null}).eq('user_id',uid));}
+    return {...result,before,after:await summarize(),next_offset:files.length===(dryRun?8:1)?offset+files.length:null};
+  }finally{check(await db.from('pack_bank_mail_settings').update({locked_until:null}).eq('user_id',uid));}
+}
 Deno.serve(async(req:Request)=>{
   const origin=req.headers.get('origin'),headers:Record<string,string>={'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Headers':'authorization,apikey,content-type,x-client-info','Access-Control-Allow-Methods':'POST,OPTIONS'};
   if(origin&&['https://cleanfleet.pl','https://www.cleanfleet.pl'].includes(origin))headers['Access-Control-Allow-Origin']=origin;
@@ -120,6 +149,7 @@ Deno.serve(async(req:Request)=>{
     }
     const raw=await req.text();if(raw.length>5000)return json({error:'Request too large'},413);const body=raw?JSON.parse(raw):{};
     const cron=!!CRON&&req.headers.get('x-cleanfleet-cron-secret')===CRON;
+    if(cron&&body.action==='backfill')return json(await backfill(body.user_id,body));
     if(cron&&body.action==='self_test'){
       const bytes=Uint8Array.from(atob(body.fixture),c=>c.charCodeAt(0));
       const parsed=await parsePdf(bytes,body.password||'');
@@ -133,6 +163,7 @@ Deno.serve(async(req:Request)=>{
     const token=req.headers.get('Authorization')?.replace(/^Bearer /i,'');if(!token)return json({error:'Zaloguj się.'},401);
     const auth=await db.auth.getUser(token);if(auth.error||!auth.data.user)return json({error:'Zaloguj się ponownie.'},401);const uid=auth.data.user.id;
     const role=check(await db.from('user_roles').select('role').eq('user_id',uid).single());if(role.role!=='admin')return json({error:'Dostęp tylko dla administratora.'},403);
+    if(body.action==='backfill')return json(await backfill(uid,body));
     if(body.action==='reconcile'){
       const row=check(await db.from('cf_payment_vaults').select('envelope').eq('user_id',uid).maybeSingle());
       if(!row?.envelope?.accountKey)throw Error('Najpierw otwórz Moje finanse.');

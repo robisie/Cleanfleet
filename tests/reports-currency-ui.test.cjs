@@ -46,7 +46,7 @@ test('quick PDF cards count original washes and sum final amounts without mixing
  const summary=root.quickSummaryTest.quickWashSummary(washes,'2026-12-28','2026-12-30');
  assert.equal(root.quickSummaryTest.quickServiceRows(washes).length,9);
  assert.deepEqual(Array.from(summary.cards,c=>c.valueText),['2026-12-28 – 2026-12-30','3','4 godz. 50 min','500,00 PLN\n100,00 EUR']);
- assert.equal(summary.additionalSummary,'W tym usługi dodatkowe: 2 usługi · 100,00 PLN / 25,00 EUR');
+ assert.equal(summary.additionalSummary,'Usługi dodatkowe: 3 usługi · 120,00 PLN / 25,00 EUR');
  assert.match(summary.note,/Czas: 2 z 3/);
  assert.match(summary.note,/Kwota: 2 z 3/);
  assert.match(summary.note,/Dodatki bez kwoty finalnej: 1/);

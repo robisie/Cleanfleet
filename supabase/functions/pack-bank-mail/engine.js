@@ -9,6 +9,7 @@
   function rowsFromItems(items){const rows=[];for(const item of items.filter(x=>x.str?.trim()).sort((a,b)=>b.transform[5]-a.transform[5]||a.transform[4]-b.transform[4])){let row=rows.find(r=>Math.abs(r.y-item.transform[5])<2.5);if(!row){row={y:item.transform[5],items:[]};rows.push(row);}row.items.push({text:item.str,x:item.transform[4]});}return rows.sort((a,b)=>b.y-a.y).map(r=>({text:r.items.sort((a,b)=>a.x-b.x).map(i=>i.text).join(' '),items:r.items}));}
   function parsePages(pages){
     const result=[],incomes=[],warnings=[],unread=[],unreadIncomes=[];let range=null,block=null,columns=null;
+    const hasAmountHeader=pages.some(page=>page.some(row=>(row.items||[]).some(i=>/^kwota(?: operacji)?$/i.test(i.text.trim()))));
     const raw=pages.map(p=>p.map(r=>r.text??r).join('\n')).join('\n');
     const rangeMatch=raw.match(new RegExp('(?:okres|zakres|za okres|od)\\s*[:]?\\s*('+dateToken+')\\s*(?:do|[-–])\\s*('+dateToken+')','i'));
     if(rangeMatch&&date(rangeMatch[1])&&date(rangeMatch[2]))range={from:date(rangeMatch[1]),to:date(rangeMatch[2])};
@@ -32,7 +33,7 @@
       if(isCard)recipient=recipient.replace(/\s*\/\s*księgowania\s*$/i,'').replace(/\s+\d{4}\s*$/,'').trim();
       const account=(joined.match(/(?:PL\s*)?(?:\d[\s-]*){26}/)||[])[0]?.replace(/\D/g,'')||'';
       const value=block.value;
-      if(value!=null&&value!==0){const target=value>0?incomes:result;target.push({date:block.date,recipient,title,account,amount:Math.abs(value),currency:block.currency||currency,sourcePage:block.page,raw:joined});}
+      if(value!=null&&value!==0){const target=value>0?incomes:result;target.push({date:block.date,recipient,title,account,amount:Math.abs(value),currency:block.currency||currency,sourcePage:block.page,raw:joined,...(block.operationDate?{operationDate:block.operationDate,bookingDate:block.date}:{})});}
       else if(value==null){const reason=`Nie rozpoznano kwoty operacji z ${block.date} (strona ${block.page}).`;warnings.push(reason);const target=/PRZYCHODZĄCY|^WPŁYW/i.test(description[0]||'')?unreadIncomes:unread;target.push({date:block.date,recipient,title,account,currency:block.currency||currency,amount:null,sourcePage:block.page,raw:joined,reason});}
       block=null;
     };
@@ -42,6 +43,8 @@
         const amountHeader=items.find(i=>/^kwota(?: operacji)?$/i.test(i.text.trim()));
         const balanceHeader=items.find(i=>/^saldo/i.test(i.text.trim()));
         if(amountHeader){const descriptionHeader=items.find(i=>/opis|tytuł/i.test(i.text));columns={left:amountHeader.x-8,right:balanceHeader?balanceHeader.x+8:Infinity};continue;}
+        // Header dates and account metadata precede the actual operations table.
+        if(hasAmountHeader&&!columns)continue;
         if(/^(?:saldo początkowe|saldo końcowe|podsumowanie|suma obciążeń|suma uznań)/i.test(text)){flush();continue;}
         if(/^\d+\s*\/\s*\d+$/.test(text)||/^\/\s*księgowania$/i.test(text))continue;
         if(/^(?:strona\s+\d|data operacji|data księgowania|mBank|wyciąg|elektroniczne zestawienie)/i.test(text))continue;
@@ -60,7 +63,14 @@
         const afterDate=start?text.replace(new RegExp('^(?:'+dateToken+'\\s*)+'),'').trim():text;
         const detailDate=/^(?:DATA TRANSAKCJI|DATA WALUTY|DATA KSIĘGOWANIA|NUMER KARTY|NR KARTY)\s*:/i.test(afterDate);
         if(start&&!columns&&!detailDate&&rowValue==null){const token=amountTokens(text)[0];if(token){rowValue=cents(token[1]);rowCurrency=(text.slice(token.index+token[0].length).match(/^\s*(PLN|EUR|USD|GBP)\b/)||[])[1]||null;}}
-        const continuationDate=block&&start&&(detailDate||!primaryDate||rowValue==null&&(!afterDate||columns&&block.lines.length<=2&&!heading.test(afterDate)));
+        const repeatedFeeLabel=block&&block.value!=null&&start&&date(start[1])===block.date&&rowValue==null&&/^Opłata za prowadzenie$/.test(afterDate)&&block.description.some(line=>/OPŁATA ZA PROWADZENIE RACHUNKU/.test(line));
+        const continuationDate=block&&start&&(repeatedFeeLabel||detailDate||!primaryDate||rowValue==null&&(!afterDate||columns&&block.lines.length<=2&&!heading.test(afterDate)));
+        // Month-end bank charges can operate on the next day but be booked in
+        // this statement. Use the explicit same-column booking date only when
+        // the operation date lies outside the declared statement range.
+        if(continuationDate&&columns&&primaryDate&&start&&!afterDate&&block.value!=null&&range&&(block.date<range.from||block.date>range.to)){
+          const booked=date(start[1]);if(booked&&booked>=range.from&&booked<=range.to){block.operationDate=block.date;block.date=booked;}
+        }
         if(start&&!continuationDate&&primaryDate){flush();block={date:date(start[1]),page:page+1,lines:[],description:[],value:null};if(!block.date){block=null;continue;}
           if(rowValue==null&&!columns){const token=amountTokens(text)[0];if(token)rowValue=cents(token[1]);}
         }

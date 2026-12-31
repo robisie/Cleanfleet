@@ -151,3 +151,17 @@ saves, conflict retries, duplicate handling, manual overrides, mixed-format
 protection, auth-before-upload, PDF password isolation, cached package preparation,
 and atomic finance refresh. Existing accounting, bank and private-finance tests
 remain applicable.
+
+
+### Historical statement replay
+
+The owner/admin `backfill` action inspects up to eight stored PDF originals per
+request and commits one file per request to stay within Edge compute limits.
+The default read-only inspection uses the same validation as the shared importer. The
+existing cron secret can invoke the same owner-specific operation. It uses the
+normal import lease, reports per-file failures, and returns before/after counts.
+Repeated runs preserve source hashes, manual decisions and real repeated transfers.
+The November mBank layout now starts parsing at its amount-column table header,
+so statement-range dates are not interpreted as operations. A priced account fee
+and its repeated mixed-case booking description stay in one operation; genuinely
+unpriced operations still require review. Browser and server parsers are identical.

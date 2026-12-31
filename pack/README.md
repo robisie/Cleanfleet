@@ -120,3 +120,34 @@ full purchase value. Complete saved item previews reconstruct that full value
 (gross and, where possible, net), retained when KSeF metadata is merged. The
 advance stays excluded, so the purchase is counted once on the final invoice.
 An incomplete preview stays unresolved rather than using a guessed full amount.
+
+
+## Shared statement synchronization
+
+Preparing bank attachments for the accounting package now imports their operations
+through the same owner-scoped `pack-bank-mail` saver as the scheduled importer.
+PDF passwords still stay in the browser: the accounting flow sends the unlocked
+PDF with the original attachment hash. Validated mBank CSV conversions use the
+same route. The endpoint authenticates the user and administrator role before
+reading a bounded upload, parses it on the server, and saves through optimistic
+vault revisions. Existing manual assignments, exclusions, salary decisions,
+confirmed coverage and cash/wallet data survive reimports and concurrent edits.
+Unconfirmed periods remain unconfirmed. Personal E/eKonto sources stay outside
+company-income totals; unknown filenames never establish business-account scope.
+
+Every successful save refreshes the existing Bill payment matching. A Bill error
+is reported separately from the already-saved bank data. Accounting downloads
+remain available if financial synchronization fails, with the affected filename
+and error visible in the final package status. PDF/CSV overlaps are flagged for
+review instead of counting differently formatted versions of the same operations
+twice. Repeating the same source and format remains duplicate-free while keeping
+real repeated transfers. The unlocked finance frame refreshes after a same-origin
+broadcast, on return, when selecting payments/income and every 30 seconds; open
+edit dialogs and wallet edits defer replacement. No vault contents or credentials
+are broadcast or written to browser storage.
+
+Validation: `tests/pack-bank-document-sync.test.mjs` covers document/cron shared
+saves, conflict retries, duplicate handling, manual overrides, mixed-format
+protection, auth-before-upload, PDF password isolation, cached package preparation,
+and atomic finance refresh. Existing accounting, bank and private-finance tests
+remain applicable.

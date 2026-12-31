@@ -1,10 +1,10 @@
 (function(){
 'use strict';
-let root=null,session='',connected=null,items=[],controller=null,generation=0,prepared=null;
+let root=null,session='',connected=null,items=[],controller=null,generation=0,prepared=null,syncWarnings=[];
 const el=id=>root?.querySelector('#cfMail'+id);
 function status(text){if(el('Status') && el('Status').textContent!==text)el('Status').textContent=text;}
 function stop(){generation++;controller?.abort();controller=null;busy(false);}
-function clear(){prepared=null;items=[];el('Results')?.replaceChildren();if(el('Download'))el('Download').hidden=true;}
+function clear(){prepared=null;syncWarnings=[];items=[];el('Results')?.replaceChildren();if(el('Download'))el('Download').hidden=true;}
 function busy(value){if(!root)return;root.querySelectorAll('input,textarea,button').forEach(node=>{if(node.id!=='cfMailCancel')node.disabled=value;});el('Cancel').hidden=!value;}
 function dates(){const month=document.getElementById('cfAccountingMonth')?.value;if(!/^\d{4}-\d{2}$/.test(month || ''))return;el('From').value=month+'-01';const [y,m]=month.split('-').map(Number);el('To').value=new Date(Date.UTC(y,m,7)).toISOString().slice(0,10);}
 function monthChanged(){if(!root)return;stop();clear();dates();status(connected?'Miesiąc zmieniony. Wyszukaj załączniki ponownie.':'Wpisz dane i kliknij Zapisz.');}
@@ -18,6 +18,7 @@ async function request(body,binary=false){
 async function preparedAttachment(item,signal,report=()=>{}){
  let blob=await request({action:'attachment',ticket:item.ticket},true);
  if(signal?.aborted)throw new DOMException('Anulowano','AbortError');
+ const sourceHash=window.CFBankFinanceSync?await window.CFBankFinanceSync.hash(blob):'';
  const isPdf=/\.pdf$/i.test(item.filename)||blob.type==='application/pdf'||(await blob.slice(0,1024).text()).includes('%PDF-');
  if(isPdf){
   if(!window.CFPdfUnlock)throw new Error('Odśwież aplikację — brakuje modułu odblokowania PDF.');
@@ -25,6 +26,14 @@ async function preparedAttachment(item,signal,report=()=>{}){
   try{blob=await window.CFPdfUnlock.unlock(blob,el('PdfPassword')?.value||'',signal);}catch(error){if(error.name==='AbortError')throw error;throw new Error(item.filename+': '+error.message);}
  }
  if(signal?.aborted)throw new DOMException('Anulowano','AbortError');
+ if(isPdf||/\.csv$/i.test(item.filename)){
+  report('Uzupełnianie finansów: '+item.filename);
+  try{
+   if(!window.CFBankFinanceSync)throw new Error('Odśwież aplikację — brakuje synchronizacji finansów.');
+   const result=await window.CFBankFinanceSync.sync(blob,item.filename,{signal,sourceHash,...(/\.csv$/i.test(item.filename)?{period:document.getElementById('cfAccountingMonth').value}:{})});
+   if(result.warning)syncWarnings.push(item.filename+': '+result.warning);
+  }catch(error){if(error.name==='AbortError')throw error;syncWarnings.push(item.filename+': '+error.message);}
+ }
  return blob;
 }
 async function run(operation){stop();controller=new AbortController();const current=generation;busy(true);try{await operation(current);return current===generation;}catch(error){if(current===generation && error.name!=='AbortError')status(error.message);return false;}finally{if(current===generation){controller=null;busy(false);}}}
@@ -48,7 +57,7 @@ function mount(overlay){
  root.addEventListener('input',event=>{prepared=null;if(event.target.id==='cfMailPassword')event.target.dataset.saved='false';});
  el('Form').addEventListener('submit',event=>{event.preventDefault();run(async current=>{status('Łączenie z o2…');const value=await request({action:'save',email:el('Email').value,senders:el('Senders').value,folder:el('Folder').value,password:el('Password').dataset.saved==='true'?'':el('Password').value,useSavedPassword:el('Password').dataset.saved==='true'});if(current!==generation)return;session=value.session;connected=value;el('Email').value=value.email;el('Senders').value=value.senders.join(', ');el('Folder').value=value.folder;el('Password').value='************';el('Password').dataset.saved='true';clear();status('Dane poczty zapisane. Wyszukaj załączniki.');});});
  el('Search').addEventListener('click',search);
- el('Download').addEventListener('click',()=>run(async current=>{const selected=Array.from(el('Results').querySelectorAll('input:checked')).map(node=>items[Number(node.dataset.index)]);if(!selected.length)throw new Error('Zaznacz załączniki.');if(selected.reduce((sum,item)=>sum+item.size,0)>100*1024*1024)throw new Error('Wybrane załączniki przekraczają 100 MB. Pobierz je w mniejszych paczkach.');if(!window.JSZip)throw new Error('Biblioteka ZIP niedostępna. Odśwież stronę.');const zip=new window.JSZip();let total=0;for(let index=0;index<selected.length;index++){const item=selected[index];status('Pobieranie '+(index+1)+' z '+selected.length+': '+item.filename);const blob=await preparedAttachment(item,controller.signal,status);if(current!==generation)return;total+=blob.size;if(total>100*1024*1024)throw new Error('Paczka przekracza 100 MB.');zip.file(item.received+'_'+String(index+1).padStart(3,'0')+'_'+item.filename,await blob.arrayBuffer());}status('Przygotowanie ZIP…');const blob=await zip.generateAsync({type:'blob',compression:'STORE'});if(current!==generation)return;download(blob,'Poczta-'+document.getElementById('cfAccountingMonth').value+'.zip');status('Pobrano ZIP z '+selected.length+' załącznikami.');}));
+ el('Download').addEventListener('click',()=>run(async current=>{const selected=Array.from(el('Results').querySelectorAll('input:checked')).map(node=>items[Number(node.dataset.index)]);if(!selected.length)throw new Error('Zaznacz załączniki.');if(selected.reduce((sum,item)=>sum+item.size,0)>100*1024*1024)throw new Error('Wybrane załączniki przekraczają 100 MB. Pobierz je w mniejszych paczkach.');if(!window.JSZip)throw new Error('Biblioteka ZIP niedostępna. Odśwież stronę.');syncWarnings=[];const zip=new window.JSZip();let total=0;for(let index=0;index<selected.length;index++){const item=selected[index];status('Pobieranie '+(index+1)+' z '+selected.length+': '+item.filename);const blob=await preparedAttachment(item,controller.signal,status);if(current!==generation)return;total+=blob.size;if(total>100*1024*1024)throw new Error('Paczka przekracza 100 MB.');zip.file(item.received+'_'+String(index+1).padStart(3,'0')+'_'+item.filename,await blob.arrayBuffer());}status('Przygotowanie ZIP…');const blob=await zip.generateAsync({type:'blob',compression:'STORE'});if(current!==generation)return;download(blob,'Poczta-'+document.getElementById('cfAccountingMonth').value+'.zip');status('Pobrano ZIP z '+selected.length+' załącznikami.'+syncStatus());}));
  el('Cancel').addEventListener('click',()=>{stop();status('Anulowano.');});
  ['From','To'].forEach(id=>el(id).addEventListener('change',()=>{stop();clear();status('Daty zmienione. Wyszukaj załączniki ponownie.');}));
  dates();
@@ -56,6 +65,7 @@ function mount(overlay){
 function open(){if(!root)return;if(!el('From').value)dates();if(connected)return Promise.resolve(true);return run(async current=>{status('Odczytywanie zapisanych danych poczty…');const value=await request({action:'config'});if(current!==generation)return;if(!value.configured){if(el('Settings'))el('Settings').open=true;status('Rozwiń dane logowania, wpisz dane i kliknij Zapisz.');return;}connected=value;el('Email').value=value.email;el('Senders').value=value.senders.join(', ');el('Folder').value=value.folder;el('Password').value='************';el('Password').dataset.saved='true';status('Dane poczty są zapisane. Wyszukaj załączniki.');});}
 function close(){prepared=null;stop();if(el('PdfPassword'))el('PdfPassword').value='';const password=el('Password');if(password && password.dataset.saved!=='true')password.value='';}
 function reset(){stop();if(el('PdfPassword'))el('PdfPassword').value='';session='';connected=null;clear();if(root){el('Form').reset();el('FolderList').replaceChildren();el('FolderChoice').hidden=true;el('FolderChoice').style.display='none';el('Password').dataset.saved='false';status('Wpisz dane i kliknij Zapisz.');}}
+function syncStatus(){return syncWarnings.length?' Uwaga — synchronizacja finansów: '+syncWarnings.join(' '):' Finanse uzupełnione z odczytanych wyciągów.';}
 function selectedItems(){return Array.from(el('Results')?.querySelectorAll('input:checked')||[]).map(node=>items[Number(node.dataset.index)]).filter(Boolean);}
 function selectionKey(){return JSON.stringify([generation,selectedItems().map(item=>item.ticket)]);}
 async function prepareFiles(signal,report){prepared=null;const key=selectionKey(),files=await exportFiles(signal,report);if(signal.aborted||key!==selectionKey())throw new DOMException('Anulowano','AbortError');prepared={key,files};return files;}
@@ -63,7 +73,7 @@ async function exportFiles(signal,report=()=>{}){
  if(signal.aborted)throw new DOMException('Anulowano','AbortError');
  if(prepared?.key===selectionKey())return prepared.files;
  if(controller)throw new Error('Poczta wykonuje inną operację. Poczekaj na jej zakończenie.');
- const current=generation;controller=new AbortController();const abort=()=>controller?.abort();signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();busy(true);
+ syncWarnings=[];const current=generation;controller=new AbortController();const abort=()=>controller?.abort();signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();busy(true);
  try{
   const selected=selectedItems();
   if(selected.reduce((sum,item)=>sum+item.size,0)>100*1024*1024)throw new Error('Zaznaczone załączniki poczty przekraczają limit 100 MB.');
@@ -72,9 +82,9 @@ async function exportFiles(signal,report=()=>{}){
    report('Poczta: '+(index+1)+' z '+selected.length+' — '+item.filename);const blob=await preparedAttachment(item,controller.signal,report);
    if(current!==generation || signal.aborted)throw new DOMException('Anulowano','AbortError');size+=blob.size;if(size>100*1024*1024)throw new Error('Załączniki poczty przekraczają 100 MB.');files.push({name:item.received+'_'+String(index+1).padStart(3,'0')+'_'+item.filename,blob});
   }
-  status('Pobrano '+files.length+' załączników do paczki miesięcznej.');return files;
+  status('Pobrano '+files.length+' załączników do paczki miesięcznej.'+syncStatus());return files;
  }finally{signal.removeEventListener('abort',abort);if(current===generation){controller=null;busy(false);}}
 }
-window.CFAccountingMail={mount,open,close,reset,monthChanged,search,prepareFiles,exportFiles,getState:()=>({found:items.length,selected:selectedItems().length,prepared:prepared?.key===selectionKey()}),isBusy:()=>Boolean(controller)};
+window.CFAccountingMail={mount,open,close,reset,monthChanged,search,prepareFiles,exportFiles,getState:()=>({found:items.length,selected:selectedItems().length,warnings:[...syncWarnings],prepared:prepared?.key===selectionKey()}),isBusy:()=>Boolean(controller)};
 })();
 

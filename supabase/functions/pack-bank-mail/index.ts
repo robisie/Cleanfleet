@@ -3,7 +3,9 @@ import {ImapFlow} from 'npm:imapflow@2.2.1';
 import {BANK_SENDER,BANK_SUBJECT,attachments,matchesBankMessage,selectableFolders,resolveFolder,MAX_PART} from './mail.js';
 import {createStateCodec} from './crypto.js';
 import {openAccount,seal} from './vault.js';
-import {bankPeriod,mergeStatement} from './import.mjs';
+import {bankPeriod} from './import.mjs';
+import {createStatementSaver,csvBatch} from './sync.mjs';
+import '../../../app/mbank-mt940.js';
 import {reconcileBillPayments} from '../_shared/bill-bank-match.js';
 import {invoiceAmount} from '../cleanfleet-bill/invoice.js';
 import './engine.js';
@@ -26,18 +28,7 @@ async function parsePdf(bytes:Uint8Array,password:string){
   catch(e){if((e as any).name==='PasswordException')throw Error('Hasło do wyciągu PDF jest wymagane albo nieprawidłowe. Uzupełnij je w Moje finanse → Automatyzacja.');throw e;}
   finally{if(doc)await doc.destroy();else await task.destroy();}
 }
-async function saveStatement(uid:string,batch:any){
-  for(let attempt=0;attempt<3;attempt++){
-    const row=check(await db.from('cf_payment_vaults').select('envelope,revision').eq('user_id',uid).single());
-    if(!row.envelope.accountKey)throw Error('Najpierw otwórz Moje finanse i przełącz dostęp na konto.');
-    const {state,key}=await openAccount(row.envelope);
-    const next=mergeStatement(state,batch,P);
-    const envelope={...await seal(next,key,row.envelope.salt),accountKey:row.envelope.accountKey};
-    const saved=check(await db.from('cf_payment_vaults').update({envelope,revision:row.revision+1,updated_at:new Date().toISOString()}).eq('user_id',uid).eq('revision',row.revision).select('revision'));
-    if(saved.length){await reconcileBillPayments(db,uid,next,P,invoiceAmount);return;}
-  }
-  throw Error('Finanse były równocześnie edytowane. Import zostanie ponowiony.');
-}
+const saveStatement=createStatementSaver({db,P,openAccount,seal,reconcile:(uid:string,state:any)=>reconcileBillPayments(db,uid,state,P,invoiceAmount)});
 async function run(settings:any,dry=false){
   const period=bankPeriod(day());if(!period||(!dry&&day()<settings.starts_on))return {skipped:true};
   const uid=settings.user_id;
@@ -83,7 +74,7 @@ async function run(settings:any,dry=false){
         }
         if(!/\.pdf$/i.test(a.filename))continue;
         const parsed=await parsePdf(bytes,password);
-        await saveStatement(uid,{...parsed,name:a.filename,hash:file.sha256,period:file.period});
+        const result=await saveStatement(uid,{...parsed,name:a.filename,hash:file.sha256,period:file.period});if(result.warning)throw Error(result.warning);
         check(await db.from('pack_bank_mail_files').update({status:'imported',last_error:null,imported_at:new Date().toISOString()}).eq('id',file.id));stats.imported++;
       }catch(e){stats.errors++;if(file)check(await db.from('pack_bank_mail_files').update({status:'needs_attention',last_error:String((e as any).message||'Błąd importu').slice(0,500)}).eq('id',file.id));else throw e;}
     }
@@ -95,12 +86,38 @@ async function run(settings:any,dry=false){
   }finally{try{client?.close();}catch{}if(!dry)check(await db.from('pack_bank_mail_settings').update({locked_until:null}).eq('user_id',uid));}
 }
 Deno.serve(async(req:Request)=>{
-  const origin=req.headers.get('origin'),headers:Record<string,string>={'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Headers':'authorization,apikey,content-type','Access-Control-Allow-Methods':'POST,OPTIONS'};
+  const origin=req.headers.get('origin'),headers:Record<string,string>={'Content-Type':'application/json','Cache-Control':'no-store','Access-Control-Allow-Headers':'authorization,apikey,content-type,x-client-info','Access-Control-Allow-Methods':'POST,OPTIONS'};
   if(origin&&['https://cleanfleet.pl','https://www.cleanfleet.pl'].includes(origin))headers['Access-Control-Allow-Origin']=origin;
   const json=(body:any,status=200)=>new Response(JSON.stringify(body),{status,headers});
   if(req.method==='OPTIONS')return new Response(null,{status:204,headers});
   if(req.method!=='POST')return json({error:'Method not allowed'},405);
   try{
+    const params=new globalThis.URL(req.url).searchParams;
+    if(params.get('action')==='import-statement'){
+      const token=req.headers.get('Authorization')?.replace(/^Bearer /i,'');
+      if(!token)return json({error:'Zaloguj się.'},401);
+      const auth=await db.auth.getUser(token);if(auth.error||!auth.data.user)return json({error:'Zaloguj się ponownie.'},401);
+      const uid=auth.data.user.id,role=check(await db.from('user_roles').select('role').eq('user_id',uid).single());
+      if(role.role!=='admin')return json({error:'Dostęp tylko dla administratora.'},403);
+      const name=params.get('name')||'',format=params.get('format'),period=params.get('period')||'';
+      if(!name||name.length>180||/[\x00-\x1f\\/]/.test(name)||!['pdf','csv'].includes(format||''))throw Error('Nieprawidłowy plik wyciągu.');
+      if(period&&!/^20\d{2}-(0[1-9]|1[0-2])$/.test(period))throw Error('Nieprawidłowy miesiąc.');
+      const chunks:Uint8Array[]=[];let size=0;
+      if(!req.body)throw Error('Brak pliku wyciągu.');
+      for await(const chunk of req.body){size+=chunk.byteLength;if(size>MAX_PART)return json({error:'Wyciąg przekracza limit 20 MB.'},413);chunks.push(chunk);}
+      if(!size)throw Error('Plik jest pusty.');
+      const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+      // An unlocked PDF retains the hash of the original bank attachment, matching cron imports.
+      const sourceHash=params.get('sourceHash')||'';
+      if(sourceHash&&!/^[a-f0-9]{64}$/.test(sourceHash))throw Error('Nieprawidłowy identyfikator wyciągu.');
+      const hash=sourceHash||Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+      let batch;
+      if(format==='csv'){
+        const bank=(globalThis as any).CFMBankMT940;
+        batch=csvBatch(bank.parse(bank.decode(bytes).text,period),name,hash);
+      }else batch={...await parsePdf(bytes,''),name,hash,...(period?{period}:{})};
+      return json(await saveStatement(uid,batch));
+    }
     const raw=await req.text();if(raw.length>5000)return json({error:'Request too large'},413);const body=raw?JSON.parse(raw):{};
     const cron=!!CRON&&req.headers.get('x-cleanfleet-cron-secret')===CRON;
     if(cron&&body.action==='self_test'){
@@ -116,6 +133,12 @@ Deno.serve(async(req:Request)=>{
     const token=req.headers.get('Authorization')?.replace(/^Bearer /i,'');if(!token)return json({error:'Zaloguj się.'},401);
     const auth=await db.auth.getUser(token);if(auth.error||!auth.data.user)return json({error:'Zaloguj się ponownie.'},401);const uid=auth.data.user.id;
     const role=check(await db.from('user_roles').select('role').eq('user_id',uid).single());if(role.role!=='admin')return json({error:'Dostęp tylko dla administratora.'},403);
+    if(body.action==='reconcile'){
+      const row=check(await db.from('cf_payment_vaults').select('envelope').eq('user_id',uid).maybeSingle());
+      if(!row?.envelope?.accountKey)throw Error('Najpierw otwórz Moje finanse.');
+      const {state}=await openAccount(row.envelope);await reconcileBillPayments(db,uid,state,P,invoiceAmount);
+      return json({ok:true});
+    }
     if(body.action==='save'){
       const patch:any={user_id:uid,enabled:body.enabled===true};
       if(typeof body.password==='string'){if(body.password.length>1024)throw Error('Hasło jest zbyt długie.');patch.password_ciphertext=await passwordCodec.seal({userId:uid,scope:'bank-pdf',expires:9999999999999,password:body.password});}

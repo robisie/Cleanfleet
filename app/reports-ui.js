@@ -246,6 +246,42 @@ function quickServiceRows(rows){
   return [main,...children,total];
  });
 }
+function quickWashMinutes(start,end,hours){
+ if(!start&&!end&&hours!=null&&Number.isFinite(Number(hours)))return Number(hours)*60;
+ if(!start||!end)return null;
+ const a=String(start).match(/^(\d{1,2}):(\d{2})/),b=String(end).match(/^(\d{1,2}):(\d{2})/);
+ if(!a||!b)return null;
+ const first=Number(a[1])*60+Number(a[2]),last=Number(b[1])*60+Number(b[2]);
+ return last<first?last+1440-first:last-first;
+}
+function quickWashSummary(rows,from,to){
+ let minutes=0,timed=0,priced=0;
+ const totals=new Map();
+ for(const row of rows){
+  const duration=quickWashMinutes(row.wash_start_time,row.wash_end_time,row.duration_hours);
+  if(Number.isFinite(duration)&&duration>=0){minutes+=duration;timed++;}
+  const amount=(row.approved||row.paid)?E.number(row.cost):null;
+  if(amount!==null){
+   const currency=String(row.currency||'PLN').toUpperCase();
+   totals.set(currency,(totals.get(currency)||0)+Math.round(amount*100));
+   priced++;
+  }
+ }
+ const rounded=Math.round(minutes),hours=Math.floor(rounded/60),remainder=rounded%60;
+ const totalAmount=[...totals].sort(([a],[b])=>a==='PLN'?-1:b==='PLN'?1:a.localeCompare(b,'pl'))
+  .map(([currency,cents])=>washMoney(cents/100,currency)).join('\n')||'—';
+ const notes=[];
+ if(timed<rows.length)notes.push('Czas: '+timed+' z '+rows.length+' prań ma zapisany czas.');
+ if(priced<rows.length)notes.push('Kwota: '+priced+' z '+rows.length+' prań ma kwotę finalną.');
+ return {
+  cards:[
+   {label:'Zakres dat',valueText:from===to?from:from+' – '+to},
+   {label:'Wykonane prania',valueText:String(rows.length)},
+   {label:'Łączny czas',valueText:timed?hours+' godz. '+String(remainder).padStart(2,'0')+' min':'—'},
+   {label:'Łączna kwota finalna',valueText:totalAmount}
+  ],note:notes.join(' ')
+ };
+}
 async function prepareQuickWashReport(b,{from,to,companyId=null,columns:selectedColumns=quickWashColumns}){
  if(!b.canReports?.()&&!b.isAdmin?.())throw Error('Brak uprawnień do raportów.');
  if(!Array.isArray(selectedColumns)||!selectedColumns.length||selectedColumns.some(key=>!quickWashColumns.includes(key))||new Set(selectedColumns).size!==selectedColumns.length){
@@ -303,6 +339,7 @@ async function prepareQuickWashReport(b,{from,to,companyId=null,columns:selected
   filters:[],groups:[],metricIds:['completed'],chart:'none',
   columns:quickWashColumns.filter(key=>selectedColumns.includes(key))
  });
+ report.quickSummary=quickWashSummary(report.rows,from,to);
  report.fields.wash_duration={label:'Czas prania',type:'text'};
  for(const row of report.rows){
   row.wash_duration=b.formatWashDuration(row.wash_start_time,row.wash_end_time,row.duration_hours);
@@ -370,7 +407,10 @@ function adminPdfKpis(doc,metrics,y){
    const col=i%cols,row=Math.floor(i/cols),x=10+col*(cw+gap),yy=y+row*(ch+rowGap);
    doc.setFillColor(255,255,255);doc.setDrawColor(210,217,211);doc.setLineWidth(.3);doc.roundedRect(x,yy,cw,ch,2.5,2.5,'FD');
    doc.setTextColor(52,58,54);doc.setFontSize(cols>=6?6.7:8);doc.text(doc.splitTextToSize(E.text(m.label),cw-8).slice(0,2),x+4,yy+7);
-   doc.setTextColor(35,55,20);doc.setFontSize(cols>=6?11.5:13);doc.text(E.text(metricText(m)),x+4,yy+17);
+   const value=E.text(m.valueText??metricText(m)),lines=value.split('\n');
+   doc.setTextColor(35,55,20);doc.setFontSize(lines.length>1?9.5:cols>=6?11.5:13);
+   if(doc.getTextWidth(value)>cw-8)doc.setFontSize(Math.max(8,doc.getFontSize()*(cw-8)/doc.getTextWidth(value)));
+   doc.text(lines,x+4,yy+(lines.length>1?15:17));
  });
  const rows=Math.max(1,Math.ceil(cards.length/cols));
  return y+rows*ch+(rows-1)*rowGap+5;
@@ -454,8 +494,13 @@ async function exportPDFVectorFallback(r,{filename=safeName(r.cfg.title)+'.pdf',
  const doc=setupPDF('landscape'),logo=await lightLogoSrc();
  let y=adminPdfHeader(doc,r,logo);
  y=adminPdfFilterLine(doc,r,y);
- const ms=selectedMetrics(r);
+ const ms=compact&&r.quickSummary?r.quickSummary.cards:selectedMetrics(r);
  y=adminPdfKpis(doc,ms,y);
+ if(compact&&r.quickSummary?.note){
+  doc.setTextColor(96,103,98);doc.setFontSize(7);
+  const lines=doc.splitTextToSize(r.quickSummary.note,doc.internal.pageSize.getWidth()-20);
+  doc.text(lines,10,y);y+=lines.length*3.5+2;
+ }
  if(!compact){
   y=adminPdfExplain(doc,y);
   y=adminPdfBarChart(doc,r,y);

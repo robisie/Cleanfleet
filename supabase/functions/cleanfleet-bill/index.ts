@@ -196,6 +196,7 @@ Deno.serve(async req=>{
   const raw=await req.text();if(raw.length>6000000)return json({error:'Żądanie jest za duże.'},413);
   const body=JSON.parse(raw);
   if(body.action!=='reminder-send'&&raw.length>300000)return json({error:'Żądanie jest za duże.'},413);
+  if(String(body.action||'').startsWith('fleet-batch-')){const {createFleetBatchService}=await import('./fleet-batch.js');return json(await createFleetBatchService({db,newInvoice,fleetParty})(body,userId));}
   if(body.action==='smtp-config'){
    const config=await savedSmtp(userId);return json({configured:Boolean(config),host:config?.host||'',port:465,username:config?.username||''});
   }

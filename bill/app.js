@@ -1,3 +1,4 @@
+import * as FleetBatch from './fleet-batch.js?v=1.0.95';
 import * as Finance from './financial-summary.js?v=1.0.86';
 import {invoiceGroups} from './invoice-groups.js?v=1.0.38';
 import * as KSEF from './ksef.js?v=1.0.67';
@@ -14,6 +15,7 @@ const isFleet=r=>r?.payload?.source?.fleetId===r?.id&&!r?.payload?.correction;
 const canDeleteFleetIssued=r=>isFleet(r)&&canEditIssued(r)&&!r.send_attempt;
 const fleetPricesLocked=()=>isFleet(editor)&&!(editor.number&&isFleetLines(editor));
 const $=s=>document.querySelector(s),e=C.esc;
+let fleetBatch=null;
 let searchTimer,searchGeneration=0,demandCompensation=null,reminderDraft=null,receiptDraft=null,receiptTemplate=null,bankReceiptPromptShown=false,receiptQueue=null,overduePromptShown=false,overdueQueue=null,smtpConfig={configured:false,host:'',port:465,username:'kontakt@cleanfleet.pl'},reminderTemplate=null,smsConfig={configured:false};
 let investmentAmounts={id:null,options:[],detailed:null};
 let data={invoices:[],payments:[],receipts:[],reminderDecisions:[],reminderSends:[],parties:[],settings:{},counters:[]},view='invoices',selected=null,editor=null,dirty=false,busy=false,filters={q:'',month:'',brand:'',status:'',investment:''},paymentEvidence=null;
@@ -61,10 +63,58 @@ async function refresh(){data=await API.call({action:'bootstrap'});if(API.invoic
 function login(error=''){$('#app').innerHTML=`<div class="login"><div class="brand">Bill<span>.</span></div><p class="muted">Faktury · Robisię-Fer</p><div class="card"><h1>Zaloguj się</h1><p class="muted">Użyj konta administratora CleanFleet.</p><form id="login">${field('email','E-mail','','email','required autocomplete="username"')}${field('password','Hasło','','password','required autocomplete="current-password"')}<p class="error" role="alert">${e(error)}</p><button class="primary" type="submit">Otwórz faktury</button></form></div></div>`;}
 function render(){
  const form=$('#invoice-form'),buyerExpanded=form?.dataset?.editorId===editor?.id?{choice:!!$('#buyer-choice')?.open,fields:!!$('#buyer-details')?.open}:null;
- const title=view==='edit'?(editor.number?'Edytuj '+editor.number:editor?.payload?.correction?'Nowa korekta':'Nowa faktura'):view==='detail'?(selected.number||'Szkic faktury'):view==='parties'?'Kontrahenci':view==='financial'?'Podsumowanie finansowe':view==='ksef'?'KSeF':view==='settings'?'Ustawienia':'Faktury';
- $('#app').innerHTML=`<header class="topbar"><div><div class="brand">Bill<span>.</span></div><small>Robisię-Fer · CleanFleet & Robisię</small></div><div class="row"><span class="muted small">1.0.94</span>${button('logout','Wyloguj')}</div></header><div class="shell"><nav>${[['invoices','Faktury'],['financial','Podsumowanie'],['parties','Kontrahenci'],['ksef','KSeF'],['settings','Ustawienia']].map(([v,l])=>button('nav',l,view===v?'active':'',`data-view="${v}"`)).join('')}<div class="links"><a href="/app/">CleanFleet ↗</a><a href="/app/robisie/">Robisię ↗</a></div></nav><main><div class="toolbar"><div><h1>${e(title)}</h1><p class="muted">${view==='edit'?'Wspólne dane i numeracja. Logo wybierasz osobno.':view==='invoices'?'Sprzedaż obu marek w jednym miejscu.':view==='detail'?e(brandName(selected.payload.brand)):''}</p></div><div class="actions">${view==='invoices'?button('new','+ Wystaw fakturę','primary'):view==='parties'?button('new-party','+ Dodaj kontrahenta','primary'):['edit','detail'].includes(view)?button('back','← Wróć do faktur'):''}</div></div><p id="page-error" class="error" role="alert"></p>${view==='invoices'?list():view==='financial'?financeView():view==='parties'?parties():view==='ksef'?KSEF.view():view==='settings'?settings()+smtpSettings()+smsSettings()+reminderTemplateSettings()+receiptTemplateSettings():view==='edit'?edit(buyerExpanded):detail()}</main></div>`;
+ const title=view==='fleet-batch'?'Faktury z CleanFleet':view==='edit'?(editor.number?'Edytuj '+editor.number:editor?.payload?.correction?'Nowa korekta':'Nowa faktura'):view==='detail'?(selected.number||'Szkic faktury'):view==='parties'?'Kontrahenci':view==='financial'?'Podsumowanie finansowe':view==='ksef'?'KSeF':view==='settings'?'Ustawienia':'Faktury';
+ $('#app').innerHTML=`<header class="topbar"><div><div class="brand">Bill<span>.</span></div><small>Robisię-Fer · CleanFleet & Robisię</small></div><div class="row"><span class="muted small">1.0.95</span>${button('logout','Wyloguj')}</div></header><div class="shell"><nav>${[['invoices','Faktury'],['financial','Podsumowanie'],['parties','Kontrahenci'],['ksef','KSeF'],['settings','Ustawienia']].map(([v,l])=>button('nav',l,view===v?'active':'',`data-view="${v}"`)).join('')}<div class="links"><a href="/app/">CleanFleet ↗</a><a href="/app/robisie/">Robisię ↗</a></div></nav><main><div class="toolbar"><div><h1>${e(title)}</h1><p class="muted">${view==='edit'?'Wspólne dane i numeracja. Logo wybierasz osobno.':view==='invoices'?'Sprzedaż obu marek w jednym miejscu.':view==='detail'?e(brandName(selected.payload.brand)):''}</p></div><div class="actions">${view==='invoices'?button('new','+ Wystaw fakturę','primary'):view==='parties'?button('new-party','+ Dodaj kontrahenta','primary'):['edit','detail'].includes(view)?button('back','← Wróć do faktur'):''}</div></div><p id="page-error" class="error" role="alert"></p>${fleetBatchBanner()}${view==='fleet-batch'?FleetBatch.queueHtml(fleetBatch):view==='invoices'?list():view==='financial'?financeView():view==='parties'?parties():view==='ksef'?KSEF.view():view==='settings'?settings()+smtpSettings()+smsSettings()+reminderTemplateSettings()+receiptTemplateSettings():view==='edit'?edit(buyerExpanded):detail()}</main></div>`;
  if(view==='edit'){syncCorrectionControls();if(editor.number){for(const node of document.querySelectorAll('#source-select,[name=documentType],#robisie-invoice-mode'))node.disabled=true;}if(editor.payload.source?.invoiceMode==='detailed'){const cur=document.querySelector('[name=currency]');if(cur)cur.disabled=true;}if(isFleet(editor)){for(const node of document.querySelectorAll('[name=currency],#source-select'))node.disabled=true;}}
  if(view==='ksef')KSEF.mount($('#ksef-panel'),API.call,{projects:data.sources?.projects||[],assign:assignInvestmentInvoice,preview:API.previewKsefPurchase,loadLinks:API.ksefAssignments,findPurchases:API.investmentPurchases,allocationContext:API.ksefAllocationContext,unassign:API.unassignKsef,historyState:API.ksefHistoryState,markHistory:API.markKsefHistory,archiveIndex:API.ksefArchiveIndex,storeArchive:API.storeKsefArchive,archiveContent:API.ksefArchiveContent,index:API.ksefDocumentIndex,storeMetadata:API.storeKsefMetadata,storeXml:API.storeKsefXml,stock:API.ksefStock,correctCostContext:API.correctCostContext,applyCostCorrection:API.applyCostCorrection,setReturn:API.setKsefReturn,cfContext:API.cleanfleetCostContext,cfCompanies:API.cleanfleetCompanies,cfLinks:API.cleanfleetCostLinks,cfSave:API.saveCleanfleetCosts,bank:data.settings.bank||'',userId:API.getSession()?.user?.id});
+}
+function fleetBatchBanner(){
+ if(!fleetBatch||!['edit','detail'].includes(view))return '';
+ const row=view==='edit'?editor:selected,groups=FleetBatch.includedGroups(fleetBatch),index=groups.findIndex(g=>g.invoiceId===row?.id);
+ if(index<0)return '';
+ return `<div class="notice"><strong>Faktura ${index+1} z ${groups.length} · ${e(groups[index].name)}</strong><div class="row">${button('batch-queue','Lista spółek w paczce')}${row.number?button('batch-next','Następna spółka →','primary'):''}${button('batch-return','Wróć do CleanFleet')}</div></div>`;
+}
+async function openFleetBatch(){
+ const id=new URLSearchParams(location.search).get('batch');if(!id)return;
+ fleetBatch=await API.call({action:'fleet-batch-get',id});
+}
+async function showFleetBatch(){
+ if(!await abandon())return;dirty=false;await openFleetBatch();view='fleet-batch';render();
+}
+async function openFleetBatchGroup(id){
+ if(!await abandon())return;
+ const group=fleetBatch.payload.groups.find(g=>g.id===id);if(!group)throw Error('Nie znaleziono spółki w paczce.');
+ const known=FleetBatch.groupInvoice(fleetBatch,group);
+ const row=known?.number?await API.call({action:'document',id:known.id}):await API.call({action:'fleet-batch-draft',id:fleetBatch.id,groupId:group.id});
+ const params=new URLSearchParams({batch:fleetBatch.id,invoice:row.id});
+ selected=row;dirty=false;investmentAmounts={id:null,options:[]};
+ if(row.status==='draft'){editor=structuredClone(row);view='edit';params.set('edit','1');}else view='detail';
+ history.replaceState(null,'','?'+params);render();
+}
+async function handleFleetBatchAction(action,buttonNode){
+ if(action==='batch-queue'){await showFleetBatch();return;}
+ if(action==='batch-open'){await openFleetBatchGroup(buttonNode.dataset.id);return;}
+ if(action==='batch-next'){
+  const current=(view==='edit'?editor:selected)?.id;
+  if(!await abandon())return;
+  await openFleetBatch();
+  const groups=FleetBatch.pendingGroups(fleetBatch).filter(g=>g.invoiceId!==current);
+  if(groups.length)await openFleetBatchGroup(groups[0].id);else await showFleetBatch();return;
+ }
+ if(action==='batch-skip'){
+  fleetBatch=await API.call({action:'fleet-batch-skip',id:fleetBatch.id,revision:fleetBatch.revision,groupId:buttonNode.dataset.id,skip:buttonNode.dataset.skip!=='false'});render();return;
+ }
+ if(action==='batch-close'){
+  if(FleetBatch.pendingGroups(fleetBatch).length)throw Error('Najpierw wystaw lub pomiń pozostałe spółki.');
+  fleetBatch=await API.call({action:'fleet-batch-close',id:fleetBatch.id,revision:fleetBatch.revision});
+  history.replaceState(null,'','/bill/');fleetBatch=null;view='invoices';render();return;
+ }
+ if(action==='batch-return'){
+  if(!await abandon())return;dirty=false;
+  const url=new URL('/app/?invoiceBatch=1',location.href);
+  if(window.parent!==window&&window.frameElement?.id==='pack-frame-app-bill')window.parent.postMessage({type:'robisie-pack-open-url',url:url.href},location.origin);
+  else location.href=url.href;
+ }
 }
 function scheduleSearch(){clearTimeout(searchTimer);const generation=++searchGeneration;searchTimer=setTimeout(async()=>{try{const rows=await API.call({action:'search',...filters}),evidence=await API.paymentEvidence(rows).catch(()=>null);if(generation===searchGeneration&&view==='invoices'){paymentEvidence=evidence;for(const r of rows){const i=data.invoices.findIndex(x=>x.id===r.id);if(i<0)data.invoices.push(r);else data.invoices[i]=r;}renderInvoiceResults(filtered());}}catch(err){toast(err.message);}},350);}
 function investmentLink(r){const s=r.investment_link??r.payload?.source;return ['robisie','cleanfleet','billing'].includes(s?.app)?s:null;}
@@ -506,6 +556,7 @@ async function openReceiptPreview(id){
  modal('Potwierdzenie wpłaty',`<div class="modal-body">${field('receiptTo','Do (adres e-mail odbiorcy)',d.recipient,'email','required maxlength="254" autocomplete="email"')}${d.recipient?'<p class="muted">Możesz zmienić adres tylko dla tej wiadomości. Karta kontrahenta pozostanie bez zmian.</p>':''}${d.recipientIssue?`<p class="notice" id="receipt-recipient-issue">${e(d.recipientIssue)}</p>`:''}${field('receiptPreviewSubject','Temat',d.subject,'text','readonly')}<label class="field">Treść<textarea rows="10" readonly>${e(d.text)}</textarea></label><p>Zaksięgowano: <strong>${e(C.money(d.amount,d.currency))}</strong>${d.remaining?` · Pozostaje: <strong>${e(C.money(d.remaining,d.currency))}</strong>`:''}</p>${d.configured?'':'<p class="notice">Połącz pocztę SMTP w Ustawieniach Bill.</p>'}<p class="muted">Wiadomość wyśle się dopiero po kliknięciu „Wyślij”.</p><footer>${receiptQueueCurrent()?.id===id?button('receipt-back','Wróć do faktury'):button('close-modal','Anuluj')}${button('receipt-send','Wyślij','primary',d.recipient&&d.configured?'':'disabled')}</footer></div>`);
 }
 document.addEventListener('click',event=>{const b=event.target.closest('[data-action]');if(!b||busy)return;const action=b.dataset.action;void (async()=>{try{
+ if(action.startsWith('batch-')){await work(()=>handleFleetBatchAction(action,b));return;}
  if(action==='positions-robisie'){readEditor();robisiePositions();return;}
  if(action==='positions-fleet'){readEditor();fleetPositions();return;}
  if(action==='positions-load-robisie'){await work(loadRobisiePositions);return;}
@@ -726,13 +777,13 @@ document.addEventListener('change',event=>{const target=event.target;
 });
 window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
 export async function verificationUrl(row){const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(row.xml))),hash=btoa(Array.from(digest,b=>String.fromCharCode(b)).join('')).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');return 'https://qr.ksef.mf.gov.pl/invoice/'+C.SELLER.nip+'/'+row.payload.issueDate.split('-').reverse().join('-')+'/'+hash;}
-async function openRequested(){const params=new URLSearchParams(location.search);if(params.get('ksef')){KSEF.focusInvoice(params.get('ksef'),params.get('month'),params.get('kind')||(params.get('ksef')==='1'?'purchases':'sales'));view='ksef';render();return;}const id=new URLSearchParams(location.search).get('invoice');if(id){selected=await API.call({action:'document',id});if(selected.status==='draft'&&new URLSearchParams(location.search).get('edit')==='1'){editor=structuredClone(selected);view='edit';dirty=false;}else view='detail';render();if(view==='detail'&&params.get('reminder')==='1'){try{await openReminderPreview(id);}catch(err){toast(err.message);const target=$('#page-error');if(target)target.textContent=err.message;}}}else if(new URLSearchParams(location.search).get('new')==='1')await beginNew();else{view='invoices';render();}}
+async function openRequested(){const params=new URLSearchParams(location.search);fleetBatch=null;if(params.get('batch')){await openFleetBatch();if(!params.get('invoice')){view='fleet-batch';render();return;}}if(params.get('ksef')){KSEF.focusInvoice(params.get('ksef'),params.get('month'),params.get('kind')||(params.get('ksef')==='1'?'purchases':'sales'));view='ksef';render();return;}const id=new URLSearchParams(location.search).get('invoice');if(id){selected=await API.call({action:'document',id});if(selected.status==='draft'&&new URLSearchParams(location.search).get('edit')==='1'){editor=structuredClone(selected);view='edit';dirty=false;}else view='detail';render();if(view==='detail'&&params.get('reminder')==='1'){try{await openReminderPreview(id);}catch(err){toast(err.message);const target=$('#page-error');if(target)target.textContent=err.message;}}}else if(new URLSearchParams(location.search).get('new')==='1')await beginNew();else{view='invoices';render();}}
 async function start(){if(!API.restoreSession()){login();return;}await work(async()=>{try{await refresh();await openRequested();}catch(err){login(err.message);}});promptBankReceipt();promptOverdueReminders();}
 void start();
 
 window.addEventListener('message',event=>{
- if(event.origin===location.origin&&event.source===window.parent&&event.data?.type==='robisie-pack-activated'&&!busy&&['invoices','detail'].includes(view)){
-  void refresh().then(()=>{if(view==='invoices'||view==='detail')render();}).catch(err=>toast(err.message));
+ if(event.origin===location.origin&&event.source===window.parent&&event.data?.type==='robisie-pack-activated'&&!busy&&['invoices','detail','fleet-batch'].includes(view)){
+  void refresh().then(async()=>{if(fleetBatch)await openFleetBatch();if(['invoices','detail','fleet-batch'].includes(view))render();}).catch(err=>toast(err.message));
   return;
  }
  if(event.origin!==location.origin||event.source!==window.parent||event.data?.type!=='robisie-pack-navigate'||busy)return;

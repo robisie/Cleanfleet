@@ -1,4 +1,4 @@
-# Bill 1.0.58
+# Bill 1.0.95
 
 Admin-only invoicing at `/bill/`. Uses the existing CleanFleet Supabase login, with a separate browser session key. No signup and no direct browser access to billing tables. The server checks the current user and administrator role for every operation.
 
@@ -150,3 +150,12 @@ Filtr „Oddano” obejmuje także całkowicie zwrócone pozycje z dostępności
 „Przypisz cały paragon” wybiera dostępne ilości, z pominięciem w pełni zwróconych, wykorzystanych, ukrytych i konfliktowych wierszy. Dialog wyjaśnia zakres. Dla inwestycji używa istniejącego wyboru ilości. Dla Auto, Kosztów firmowych i CleanFleet nowy RPC `rs_receipt_assign_remaining` porównuje listę i ilości pod blokadą dokumentu, a następnie zapisuje całość w jednej transakcji. Ponowne przypisanie przywróconej ilości dodaje ją do istniejącej ilości danej kategorii. Wdrożyć migrację przed klientami.
 
 Propozycje powiązania wpływów: identyczna kwota i waluta oraz wspólne dane płatnika; wymagają zatwierdzenia w Bill. Jeden przelew może potwierdzać jedną fakturę. Powiązanie można cofnąć. Dopasowania z numerem faktury pozostają automatyczne.
+
+
+## 1.0.95 — CleanFleet invoice batches
+
+`/bill/?batch=<UUID>` opens an account-owned, durable queue prepared in CleanFleet. Review saves only choices and a revision; invoice amounts and source snapshots are server-owned. Each company can be skipped/restored. Drafts are created lazily, one company at a time, with an idempotent invoice UUID. A draft does not finish a stage: completion is derived from the actual invoice number. Issue, PDF review and KSeF submission retain their existing separate actions. Closing or switching applications preserves the queue.
+
+Apply `supabase/bill-fleet-batch.sql`, then deploy `cleanfleet-bill` including `fleet-batch.js`, before publishing the frontend. The table and RPC are service-only; the existing verified administrator boundary checks every action and creator ownership scopes every batch. Draft creation and issue recheck current wash amounts, extra services, vehicle payer, currency, unpaid state and existing invoice links under database locks. Batch invoices can span wash months and performers; existing fleet drafting rules remain unchanged. The source period is the latest wash month; actual wash dates remain in the snapshot and review.
+
+Validation: `node --experimental-vm-modules --test tests/bill-*.test.mjs` — 193 tests, including DOM continuation and isolated PostgreSQL integration tests. No production invoice or payment is created during validation.

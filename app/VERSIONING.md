@@ -1,5 +1,12 @@
 # Numeracja CleanFleet
 
+## v1.56.47 — paczka faktur z niezapłaconych prań
+
+Administrator może przygotować faktury z aktualnie widocznej listy „Niezapłacone”. Serwer sprawdza istniejące faktury i rezerwacje szkiców po identyfikatorach prań, odczytuje spółki z kart pojazdów i zapisuje wybór oraz postęp na koncie. Spółki można pominąć, a pozycje zaznaczyć osobno. Brak przypisanej lub aktywnej spółki jest oznaczony na liście i prowadzi do edycji pojazdu. BILL obsługuje gotową paczkę bez wracania między aplikacjami: osobny szkic i potwierdzenie wystawienia dla każdej spółki. Kwoty, usługi dodatkowe, waluta, płatność i przypisania są sprawdzane ponownie w transakcji; wystawienie nie oznacza zapłaty. Przygotowanie może obejmować różne miesiące i wykonawców; dotychczasowe miesięczne fakturowanie zachowuje swoje reguły.
+
+Walidacja: `node --experimental-vm-modules --test tests/bill-*.test.mjs` (193 testy), w tym przegląd i wznowienie w DOM, kolejka BILL oraz izolowany PostgreSQL z prawdziwymi funkcjami tworzenia i wystawiania. Instalacja bazy: `supabase/bill-fleet-batch.sql`; backend: `cleanfleet-bill` z `fleet-batch.js`.
+
+
 Osobne narzędzie Moje płatności `/app/priv/index.html` v1.0.0: kafelek administratora, osobny PIN, zaszyfrowana lista i historia, import tekstowych PDF-ów z podglądem, edycja i miesięczna kontrola. Wersja całej aplikacji: `v1.54.0`.
 
 Ustalony schemat: `vMAJOR.FEATURE.FIX`.

@@ -46,6 +46,8 @@ const root = path.resolve(__dirname, '..');
       from, auth:{getUser:async()=>({data:{user:{id:'owner'}}}),onAuthStateChange:()=>{}},
       rpc:async()=>({data:true}),
       functions:{invoke:async(_name,{body})=>{
+        if (body.name === 'nierozpoznana.pdf') return {data:{insurer:'',policy_number:'',coverage:'OC',
+          valid_from:'',valid_to:'',premium:'',contact:'',installments:[],uncertain:['dane polisy']},error:null};
         if (body.name === 'chroniona.pdf' && body.password !== 'tajne') {
           const wrong = !!body.password;
           return {error:{context:{json:async()=>({code:wrong?'INVALID_PASSWORD':'PASSWORD_REQUIRED',
@@ -113,6 +115,7 @@ const root = path.resolve(__dirname, '..');
   await page.click('#addPolicy');
   await page.locator('#policyMethodForm [name=file]').setInputFiles({name:'polisa.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\nexample')});
   await page.locator('#policyImportInfo').waitFor({state:'visible'});
+  assert.equal(await page.locator('#policyTitle').innerText(), 'Sprawdź dane odczytane z PDF');
   assert.equal(await page.locator('#policyForm [name=insurer]').inputValue(), 'Odczytane TU');
   assert.equal(await page.locator('#policyInstallmentRows .import-installment').count(), 2);
   await page.locator('#policyInstallmentRows .import-installment').last().getByRole('button',{name:'Usuń ratę'}).click();
@@ -133,6 +136,12 @@ const root = path.resolve(__dirname, '..');
   await page.click('#policyPasswordRead');
   await page.locator('#policyImportInfo').waitFor({state:'visible'});
   assert.equal(await page.locator('#policyForm [name=insurer]').inputValue(), 'Odczytane TU');
+  await page.locator('#policyDialog .actions button').last().click();
+  await page.click('#addPolicy');
+  await page.locator('#policyMethodForm [name=file]').setInputFiles({name:'nierozpoznana.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\nexample')});
+  await page.getByText(/PDF otwarto, ale nie rozpoznano danych polisy/).waitFor();
+  assert.equal(await page.locator('#policyMethodDialog').isVisible(), true);
+  assert.equal(await page.locator('#policyDialog').isVisible(), false);
   assert.deepEqual(errors, []);
   await browser.close();
   console.log('PASS CarStory: serwis, ręczna polisa, PDF, raty, dokument i mobilny układ');

@@ -44,7 +44,11 @@ const root = path.resolve(__dirname, '..');
     };
     window.supabase = {createClient:() => ({
       from, auth:{getUser:async()=>({data:{user:{id:'owner'}}}),onAuthStateChange:()=>{}},
-      rpc:async()=>({data:true}), storage:{from:()=>({})},
+      rpc:async()=>({data:true}),
+      functions:{invoke:async()=>({data:{insurer:'Odczytane TU',policy_number:'PDF-123',coverage:'OC+AC',
+        valid_from:'2027-02-01',valid_to:'2028-01-31',premium:'1500.00',contact:'',
+        installments:[{due_date:'2027-02-10',amount:'750.00'},{due_date:'2027-08-10',amount:'750.00'}],uncertain:[]},error:null})},
+      storage:{from:()=>({upload:async()=>({data:{},error:null}),remove:async()=>({data:[],error:null})})},
     })};
   });
   await page.route('http://localhost:4193/**', route => {
@@ -75,6 +79,8 @@ const root = path.resolve(__dirname, '..');
   await page.locator('#serviceList').getByText('Wymiana oleju').waitFor();
   await page.getByRole('tab',{name:'Ubezpieczenia'}).click();
   await page.click('#addPolicy');
+  assert.equal(await page.locator('#policyMethodDialog').isVisible(), true);
+  await page.click('#policyManual');
   await page.locator('#policyForm [name=insurer]').fill('Ubezpieczyciel testowy');
   await page.locator('#policyForm [name=valid_from]').fill('2027-01-01');
   await page.locator('#policyForm [name=valid_to]').fill('2028-01-01');
@@ -96,7 +102,21 @@ const root = path.resolve(__dirname, '..');
   assert.equal(await page.locator('#tab-policy').isVisible(), false);
   assert.equal(await page.locator('#vehicleTiles [aria-pressed=true]').count(), 1);
   assert.equal(await page.locator('body').evaluate(el => el.scrollWidth <= innerWidth), true);
+  await page.getByRole('tab',{name:'Ubezpieczenia'}).click();
+  await page.click('#addPolicy');
+  await page.locator('#policyMethodForm [name=file]').setInputFiles({name:'polisa.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\nexample')});
+  await page.locator('#policyImportInfo').waitFor({state:'visible'});
+  assert.equal(await page.locator('#policyForm [name=insurer]').inputValue(), 'Odczytane TU');
+  assert.equal(await page.locator('#policyInstallmentRows .import-installment').count(), 2);
+  await page.locator('#policyInstallmentRows .import-installment').last().getByRole('button',{name:'Usuń ratę'}).click();
+  await page.locator('#policyForm .actions button').first().click();
+  await page.locator('#policyList').getByText('Odczytane TU').waitFor();
+  const saved = await page.evaluate(() => window.__tables);
+  const imported = saved.carstory_policies.find(row => row.policy_number === 'PDF-123');
+  assert.ok(imported);
+  assert.equal(saved.carstory_documents.filter(row => row.policy_id === imported.id).length, 1);
+  assert.equal(saved.carstory_policy_installments.filter(row => row.policy_id === imported.id).length, 1);
   assert.deepEqual(errors, []);
   await browser.close();
-  console.log('PASS CarStory: serwis, polisa, rata, opłacenie i mobilny układ');
+  console.log('PASS CarStory: serwis, ręczna polisa, PDF, raty, dokument i mobilny układ');
 })().catch(error => {console.error(error);process.exit(1)});

@@ -1,8 +1,8 @@
 import {buildReport, reportRange, reportPdf} from './reports.mjs?v=8';
 import {administrator, client} from '../pack/auth.js?v=121';
-import {carStoryStorage} from './storage.mjs?v=4';
+import {carStoryStorage} from './storage.mjs?v=5';
 import {chronological, consumption, decimal, localDate, periodTotals} from './model.mjs?v=8';
-import {mountGarage} from './garage.mjs?v=2';
+import {mountGarage} from './garage.mjs?v=3';
 
 const $ = id => document.getElementById(id);
 const vehicle = $('vehicle');
@@ -15,7 +15,7 @@ const vehicleDialog = $('vehicleDialog');
 const fuelDialog = $('fuelDialog');
 const reportDialog = $('reportDialog');
 const dialogs = [dialog, vehicleDialog, fuelDialog, reportDialog,
-  $('serviceDialog'), $('policyDialog'), $('installmentDialog'), $('documentDialog')];
+  $('serviceDialog'), $('policyDialog'), $('policyMethodDialog'), $('installmentDialog'), $('documentDialog')];
 for (const popup of dialogs) {
   const cancel = document.createElement('button');
   cancel.type = 'button';

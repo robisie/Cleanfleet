@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>CarStory</title>
-<link rel="stylesheet" href="./style.css?v=15">
+<link rel="stylesheet" href="./style.css?v=16">
 <script src="/app/vendor/supabase-2.57.4.min.js"></script>
 <script defer src="/app/vendor/jspdf-2.5.1.umd.min.js"></script>
 <script defer src="/app/vendor/jspdf-autotable-3.8.2.min.js"></script>
 <script defer src="/app/reports-font.js"></script>
-<script type="module" src="./app.js?v=15"></script>
+<script type="module" src="./app.js?v=16"></script>
 </head>
 <body>
 <main>
@@ -154,11 +154,21 @@
   <dialog id="policyDialog" aria-labelledby="policyTitle">
     <h2 id="policyTitle">Polisa</h2><p role="status"></p>
     <form id="policyForm" class="care-form">
+      <div id="policyImportInfo" class="import-info" hidden><strong>Odczyt z PDF</strong><span>Sprawdź wszystkie pola przed zapisem. Oryginał zostanie dołączony do polisy.</span><button type="button" id="policyImportClear" class="secondary">Wybierz inny PDF</button></div>
       <label>Auto <select name="vehicle_id" required></select></label>
       <div class="fields"><label>Ubezpieczyciel <input name="insurer" required maxlength="120"></label><label>Numer polisy <input name="policy_number" maxlength="120"></label><label>Zakres <select name="coverage"><option>OC</option><option>OC+AC</option><option>AC</option><option value="INNE">Inne</option></select></label><label>Składka łącznie (zł) <input name="premium" inputmode="decimal" placeholder="0,00"></label></div>
       <div class="fields"><label>Ważna od <input type="date" name="valid_from" required></label><label>Ważna do <input type="date" name="valid_to" required></label><label>Przypomnij przed końcem (dni) <input type="number" name="remind_days" min="0" max="365" value="30"></label></div>
       <label>Kontakt / infolinia <input name="contact" maxlength="250"></label><label>Uwagi <textarea name="notes" maxlength="4000" rows="3"></textarea></label>
+      <fieldset id="policyImportInstallments" hidden><legend>Raty odczytane z polisy · sprawdź terminy i kwoty</legend><div id="policyInstallmentRows" class="care-form"></div><button type="button" id="policyAddInstallment" class="secondary">Dodaj ratę</button></fieldset>
       <div class="actions"><button>Zapisz</button></div>
+    </form>
+  </dialog>
+  <dialog id="policyMethodDialog" aria-labelledby="policyMethodTitle">
+    <h2 id="policyMethodTitle">Dodaj polisę</h2><p class="note">Wybierz sposób wprowadzenia danych.</p><p role="status"></p>
+    <form id="policyMethodForm" class="care-form">
+      <label class="import-pick">Wczytaj PDF polisy <input type="file" name="file" accept="application/pdf,.pdf"></label>
+      <p class="note">Dane odczytamy z tekstowej warstwy PDF w CarStory. Jeśli plik jest skanem, wpiszesz dane ręcznie i dołączysz ten sam PDF. Maksymalnie 8 MB.</p>
+      <div class="actions"><button type="button" id="policyManual" class="secondary">Wpisz ręcznie</button></div>
     </form>
   </dialog>
   <dialog id="installmentDialog" aria-labelledby="installmentTitle">

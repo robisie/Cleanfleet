@@ -26,7 +26,10 @@ export function mountGarage({getData, getStorage, write, onNavigate}) {
   let selectedVehicle = '', editing = null, draftId = null;
   let importFile = null, importDocumentId = null;
   const methodDialog = $('policyMethodDialog');
-  const methodFile = field($('policyMethodForm'), 'file');
+  const methodForm = $('policyMethodForm');
+  const methodFile = field(methodForm, 'file');
+  const passwordInput = field(methodForm, 'password');
+  const passwordBox = $('policyPasswordBox');
   const installmentRows = $('policyInstallmentRows');
   function addImportInstallment(row = {}) {
     const wrapper = label('div', '', 'import-installment');
@@ -46,10 +49,11 @@ export function mountGarage({getData, getStorage, write, onNavigate}) {
     $('policyImportInfo').hidden = true; $('policyImportInstallments').hidden = true;
   }
   function choosePolicyMethod() {
-    resetImport(); $('policyMethodForm').reset();
+    resetImport(); methodForm.reset(); passwordBox.hidden = true;
     methodDialog.querySelector('[role=status]').textContent = '';
     methodDialog.showModal();
   }
+  methodDialog.addEventListener('close', () => { passwordInput.value = ''; });
   $('policyManual').onclick = () => {
     const file = methodFile.files[0];
     if (file && (file.size > 8388608 || !/\.pdf$/i.test(file.name))) {
@@ -64,16 +68,16 @@ export function mountGarage({getData, getStorage, write, onNavigate}) {
     }
   };
   $('policyImportClear').onclick = () => { popups.policy.close(); choosePolicyMethod(); };
-  methodFile.onchange = async () => {
-    const file = methodFile.files[0]; if (!file) return;
+  async function readPdf(file, password = '') {
+    if (!file) return;
     const message = methodDialog.querySelector('[role=status]');
     if (file.size > 8388608 || !/\.pdf$/i.test(file.name)) {
       message.textContent = 'Wybierz PDF do 8 MB.'; return;
     }
-    methodFile.disabled = true; $('policyManual').disabled = true;
+    methodFile.disabled = true; $('policyManual').disabled = true; $('policyPasswordRead').disabled = true;
     message.textContent = 'Odczytuję polisę, to może potrwać kilkadziesiąt sekund…';
     try {
-      const parsed = await getStorage().readPolicyPdf(file);
+      const parsed = await getStorage().readPolicyPdf(file, password);
       if (!methodDialog.open) return;
       methodDialog.close();
       open('policy');
@@ -89,8 +93,24 @@ export function mountGarage({getData, getStorage, write, onNavigate}) {
       $('policyTitle').textContent = 'Sprawdź dane odczytane z PDF';
       popups.policy.querySelector('[role=status]').textContent = parsed.uncertain.length
         ? 'Sprawdź szczególnie: ' + parsed.uncertain.join('; ') : 'Sprawdź numery, daty, składkę i raty przed zapisaniem.';
-    } catch (error) { message.textContent = error.message || 'Nie udało się odczytać PDF.'; }
-    finally { methodFile.disabled = false; $('policyManual').disabled = false; }
+    } catch (error) {
+      if (!methodDialog.open) return;
+      message.textContent = error.message || 'Nie udało się odczytać PDF.';
+      if (['PASSWORD_REQUIRED','INVALID_PASSWORD'].includes(error.code)) {
+        passwordBox.hidden = false;
+        passwordInput.focus();
+        if (error.code === 'INVALID_PASSWORD') passwordInput.select();
+      }
+    } finally { methodFile.disabled = false; $('policyManual').disabled = false; $('policyPasswordRead').disabled = false; }
+  }
+  methodFile.onchange = () => {
+    passwordInput.value = ''; passwordBox.hidden = true;
+    void readPdf(methodFile.files[0]);
+  };
+  methodForm.onsubmit = event => {
+    event.preventDefault();
+    if (!passwordInput.value || !methodFile.files[0]) return;
+    void readPdf(methodFile.files[0], passwordInput.value);
   };
   const data = () => getData();
   const reportError = (kind, error) => {

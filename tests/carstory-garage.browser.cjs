@@ -45,9 +45,16 @@ const root = path.resolve(__dirname, '..');
     window.supabase = {createClient:() => ({
       from, auth:{getUser:async()=>({data:{user:{id:'owner'}}}),onAuthStateChange:()=>{}},
       rpc:async()=>({data:true}),
-      functions:{invoke:async()=>({data:{insurer:'Odczytane TU',policy_number:'PDF-123',coverage:'OC+AC',
-        valid_from:'2027-02-01',valid_to:'2028-01-31',premium:'1500.00',contact:'',
-        installments:[{due_date:'2027-02-10',amount:'750.00'},{due_date:'2027-08-10',amount:'750.00'}],uncertain:[]},error:null})},
+      functions:{invoke:async(_name,{body})=>{
+        if (body.name === 'chroniona.pdf' && body.password !== 'tajne') {
+          const wrong = !!body.password;
+          return {error:{context:{json:async()=>({code:wrong?'INVALID_PASSWORD':'PASSWORD_REQUIRED',
+            error:wrong?'Hasło jest nieprawidłowe.':'PDF jest zabezpieczony hasłem.'})}}};
+        }
+        return {data:{insurer:'Odczytane TU',policy_number:'PDF-123',coverage:'OC+AC',
+          valid_from:'2027-02-01',valid_to:'2028-01-31',premium:'1500.00',contact:'',
+          installments:[{due_date:'2027-02-10',amount:'750.00'},{due_date:'2027-08-10',amount:'750.00'}],uncertain:[]},error:null};
+      }},
       storage:{from:()=>({upload:async()=>({data:{},error:null}),remove:async()=>({data:[],error:null})})},
     })};
   });
@@ -116,6 +123,16 @@ const root = path.resolve(__dirname, '..');
   assert.ok(imported);
   assert.equal(saved.carstory_documents.filter(row => row.policy_id === imported.id).length, 1);
   assert.equal(saved.carstory_policy_installments.filter(row => row.policy_id === imported.id).length, 1);
+  await page.click('#addPolicy');
+  await page.locator('#policyMethodForm [name=file]').setInputFiles({name:'chroniona.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7\nexample')});
+  await page.locator('#policyPasswordBox').waitFor({state:'visible'});
+  await page.locator('#policyMethodForm [name=password]').fill('zle');
+  await page.click('#policyPasswordRead');
+  await page.getByText('Hasło jest nieprawidłowe.').waitFor();
+  await page.locator('#policyMethodForm [name=password]').fill('tajne');
+  await page.click('#policyPasswordRead');
+  await page.locator('#policyImportInfo').waitFor({state:'visible'});
+  assert.equal(await page.locator('#policyForm [name=insurer]').inputValue(), 'Odczytane TU');
   assert.deepEqual(errors, []);
   await browser.close();
   console.log('PASS CarStory: serwis, ręczna polisa, PDF, raty, dokument i mobilny układ');

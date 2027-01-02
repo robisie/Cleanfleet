@@ -9,7 +9,7 @@
 <script defer src="/app/vendor/jspdf-2.5.1.umd.min.js"></script>
 <script defer src="/app/vendor/jspdf-autotable-3.8.2.min.js"></script>
 <script defer src="/app/reports-font.js"></script>
-<script type="module" src="./app.js?v=16"></script>
+<script type="module" src="./app.js?v=17"></script>
 </head>
 <body>
 <main>
@@ -167,6 +167,11 @@
     <h2 id="policyMethodTitle">Dodaj polisę</h2><p class="note">Wybierz sposób wprowadzenia danych.</p><p role="status"></p>
     <form id="policyMethodForm" class="care-form">
       <label class="import-pick">Wczytaj PDF polisy <input type="file" name="file" accept="application/pdf,.pdf"></label>
+      <div id="policyPasswordBox" class="care-form" hidden>
+        <label>Hasło do PDF <input type="password" name="password" autocomplete="off" maxlength="128" placeholder="Wpisz hasło polisy"></label>
+        <div class="actions"><button type="submit" id="policyPasswordRead">Odczytaj z hasłem</button></div>
+        <small>Hasło służy wyłącznie do odczytu tego PDF. Nie zapisujemy go z polisą.</small>
+      </div>
       <p class="note">Dane odczytamy z tekstowej warstwy PDF w CarStory. Jeśli plik jest skanem, wpiszesz dane ręcznie i dołączysz ten sam PDF. Maksymalnie 8 MB.</p>
       <div class="actions"><button type="button" id="policyManual" class="secondary">Wpisz ręcznie</button></div>
     </form>

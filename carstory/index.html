@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>CarStory</title>
-<link rel="stylesheet" href="./style.css?v=14">
+<link rel="stylesheet" href="./style.css?v=15">
 <script src="/app/vendor/supabase-2.57.4.min.js"></script>
 <script defer src="/app/vendor/jspdf-2.5.1.umd.min.js"></script>
 <script defer src="/app/vendor/jspdf-autotable-3.8.2.min.js"></script>
 <script defer src="/app/reports-font.js"></script>
-<script type="module" src="./app.js?v=14"></script>
+<script type="module" src="./app.js?v=15"></script>
 </head>
 <body>
 <main>
@@ -22,52 +22,73 @@
       <div class="garage">
         <div id="vehicleTiles" class="vehicle-tiles"></div>
         <button type="button" class="garage-tile garage-action" id="addVehicle"><span aria-hidden="true">＋</span>Dodaj pojazd</button>
-        <button type="button" class="garage-tile garage-action" id="addFuel"><span aria-hidden="true">⛽</span>Dodaj tankowanie</button>
       </div>
       <button type="button" class="secondary all-vehicles" id="allVehicles">Wszystkie auta</button>
-      <form id="vehicleFuelForm" hidden>
-        <label>Domyślne paliwo wybranego auta <select name="fuel_type" required></select></label>
-        <button class="secondary">Zapisz paliwo auta</button>
-      </form>
     </section>
-    <section id="summary" aria-label="Podsumowanie">
-      <div class="stats">
-        <div><span>Średnie spalanie auta</span><strong id="consumption">—</strong><small id="measurement"></small></div>
-        <div><span>Dzisiaj</span><strong id="day"></strong></div>
-        <div><span>Ten tydzień</span><strong id="week"></strong></div>
-        <div><span>Ten miesiąc</span><strong id="month"></strong></div>
-      </div>
-      <button type="button" id="openReport" class="secondary">Raporty PDF</button>
-      <p id="scope" class="note"></p>
-    </section>
-    <section id="care" aria-label="Serwis i ubezpieczenia">
-      <div class="care-heading"><div><h2>Do załatwienia</h2><p class="note">Terminy dla wybranego auta lub całego garażu</p></div><div class="actions"><button id="addService" type="button">Dodaj serwis lub przegląd</button><button id="addPolicy" type="button" class="secondary">Dodaj polisę</button></div></div>
-      <div id="careDue" class="care-due" role="list"></div>
-      <h3>Koszty w <span id="careYear"></span> roku</h3>
-      <div id="careCosts" class="care-costs"></div>
-      <div class="care-tabs" role="tablist" aria-label="Dokumentacja samochodów">
-        <button type="button" class="secondary" data-care-tab="service" role="tab">Serwis i przeglądy</button>
-        <button type="button" class="secondary" data-care-tab="policy" role="tab">Ubezpieczenia i raty</button>
-        <button type="button" class="secondary" data-care-tab="documents" role="tab">Dokumenty</button>
-      </div>
-      <div id="careList"></div>
-    </section>
-    <section>
-      <h2>Historia tankowań</h2>
-      <div class="history-filters" role="group" aria-label="Filtry historii tankowań">
-        <label>Auto <select id="historyCar"><option value="">Wszystkie auta</option></select></label>
-        <label>Paliwo <select id="historyFuel"><option value="">Wszystkie paliwa</option></select></label>
-        <label>Rodzaj tankowania <select id="historyFill">
-          <option value="">Wszystkie rodzaje</option>
-          <option value="full">Do pełna</option>
-          <option value="partial">Częściowe</option>
-          <option value="unknown">Brak danych</option>
-        </select></label>
-      </div>
-      <p id="empty">Brak zapisanych tankowań.</p>
-      <div id="history"></div>
-    </section>
-    <p class="note">Historia jest zapisywana na serwerze i dostępna na urządzeniach zalogowanych na to samo konto.</p>
+    <nav id="carstoryTabs" class="carstory-tabs" role="tablist" aria-label="Zakładki CarStory">
+      <button type="button" role="tab" id="tab-overview-button" aria-controls="tab-overview" data-carstory-tab="overview" aria-selected="true">Ogólne</button>
+      <button type="button" role="tab" id="tab-fuel-button" aria-controls="tab-fuel" data-carstory-tab="fuel" aria-selected="false" tabindex="-1">Tankowania</button>
+      <button type="button" role="tab" id="tab-service-button" aria-controls="tab-service" data-carstory-tab="service" aria-selected="false" tabindex="-1">Serwisy</button>
+      <button type="button" role="tab" id="tab-policy-button" aria-controls="tab-policy" data-carstory-tab="policy" aria-selected="false" tabindex="-1">Ubezpieczenia</button>
+    </nav>
+    <div id="tab-overview" class="carstory-pane" role="tabpanel" aria-labelledby="tab-overview-button">
+      <section id="summary" aria-label="Podsumowanie">
+        <h2>Podsumowanie</h2>
+        <div class="stats">
+          <div><span>Średnie spalanie auta</span><strong id="consumption">—</strong><small id="measurement"></small></div>
+          <div><span>Dzisiaj · paliwo</span><strong id="day"></strong></div>
+          <div><span>Ten tydzień · paliwo</span><strong id="week"></strong></div>
+          <div><span>Ten miesiąc · paliwo</span><strong id="month"></strong></div>
+        </div>
+        <p id="scope" class="note"></p>
+      </section>
+      <section id="care" aria-label="Terminy i koszty">
+        <h2>Do załatwienia</h2>
+        <p class="note">Terminy dla wybranego auta lub całego garażu</p>
+        <div id="careDue" class="care-due" role="list"></div>
+        <h2>Koszty w <span id="careYear"></span> roku</h2>
+        <div id="careCosts" class="care-costs"></div>
+      </section>
+      <section aria-label="Ogólne dokumenty auta">
+        <h2>Dokumenty auta</h2>
+        <p class="note">Dokumenty serwisu i polisy znajdziesz przy odpowiednich wpisach.</p>
+        <div id="generalDocs"></div>
+      </section>
+    </div>
+    <div id="tab-fuel" class="carstory-pane" role="tabpanel" aria-labelledby="tab-fuel-button" hidden>
+      <section aria-label="Tankowania">
+        <div class="pane-heading"><h2>Tankowania</h2><div class="actions"><button type="button" id="addFuel">Dodaj tankowanie</button><button type="button" id="openReport" class="secondary">Raporty PDF</button></div></div>
+        <form id="vehicleFuelForm" hidden>
+          <label>Domyślne paliwo wybranego auta <select name="fuel_type" required></select></label>
+          <button class="secondary">Zapisz paliwo auta</button>
+        </form>
+        <h3>Historia tankowań</h3>
+        <div class="history-filters" role="group" aria-label="Filtry historii tankowań">
+          <label>Paliwo <select id="historyFuel"><option value="">Wszystkie paliwa</option></select></label>
+          <label>Rodzaj tankowania <select id="historyFill">
+            <option value="">Wszystkie rodzaje</option>
+            <option value="full">Do pełna</option>
+            <option value="partial">Częściowe</option>
+            <option value="unknown">Brak danych</option>
+          </select></label>
+        </div>
+        <p id="empty">Brak zapisanych tankowań.</p>
+        <div id="history"></div>
+      </section>
+    </div>
+    <div id="tab-service" class="carstory-pane" role="tabpanel" aria-labelledby="tab-service-button" hidden>
+      <section aria-label="Serwisy i przeglądy">
+        <div class="pane-heading"><div><h2>Serwisy i przeglądy</h2><p class="note">Historia prac oraz następne terminy</p></div><button id="addService" type="button">Dodaj serwis lub przegląd</button></div>
+        <div id="serviceList"></div>
+      </section>
+    </div>
+    <div id="tab-policy" class="carstory-pane" role="tabpanel" aria-labelledby="tab-policy-button" hidden>
+      <section aria-label="Ubezpieczenia i raty">
+        <div class="pane-heading"><div><h2>Ubezpieczenia i raty</h2><p class="note">Polisy OC/AC, terminy i płatności</p></div><button id="addPolicy" type="button">Dodaj polisę</button></div>
+        <div id="policyList"></div>
+      </section>
+    </div>
+    <p class="note dashboard-note">Historia jest zapisywana na serwerze i dostępna na urządzeniach zalogowanych na to samo konto.</p>
   </div>
   <dialog id="reportDialog" aria-labelledby="reportTitle">
     <h2 id="reportTitle">Raport PDF</h2>

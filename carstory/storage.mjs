@@ -115,7 +115,7 @@ export function carStoryStorage(db) {
     removePolicy(row) { return remove(policies, row); },
     saveInstallment(values, original) { return save(installments, values, original); },
     removeInstallment(row) { return remove(installments, row); },
-    async readPolicyPdf(file) {
+    async readPolicyPdf(file, password = '') {
       if (!file || file.size > 8388608 || !/\.pdf$/i.test(file.name)) throw Error('Wybierz PDF do 8 MB.');
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (String.fromCharCode(...bytes.slice(0, 5)) !== '%PDF-') throw Error('Wybrany plik nie jest poprawnym PDF.');
@@ -123,12 +123,16 @@ export function carStoryStorage(db) {
       let base64 = '';
       for (let i = 0; i < bytes.length; i += 32768)
         base64 += String.fromCharCode(...bytes.subarray(i, i + 32768));
-      const result = await db.functions.invoke('carstory-policy-read', {body: {name: file.name, base64: btoa(base64)}});
+      const result = await db.functions.invoke('carstory-policy-read', {body: {name: file.name, base64: btoa(base64), password}});
       if (result.error) {
         const detail = await result.error.context?.json?.().catch(() => null);
-        throw Error(detail?.error || 'Nie udało się odczytać PDF. Spróbuj ponownie albo wpisz polisę ręcznie.');
+        const error = Error(detail?.error || 'Nie udało się odczytać PDF. Spróbuj ponownie albo wpisz polisę ręcznie.');
+        error.code = detail?.code;
+        throw error;
       }
-      if (result.data?.error) throw Error(result.data.error);
+      if (result.data?.error) {
+        const error = Error(result.data.error); error.code = result.data.code; throw error;
+      }
       return result.data;
     },
     async addDocument({vehicleId, serviceId, policyId, file, id: requestedId}) {

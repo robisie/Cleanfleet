@@ -50,6 +50,16 @@ test('late server responses never restore a disposed feed',async()=>{
  const waiting=panel.refresh();panel.dispose();release();await waiting;
  assert.equal(nodes.currentStatus.textContent,'');assert.equal(nodes.currentCount.textContent,'');
 });
+test('CarStory payment approaching its due date appears in Pack with a vehicle link',()=>{
+ const today='2027-01-02';
+ const garage={vehicles:[{id:'car',name:'Sportage'}], entries:[], services:[],
+  policies:[{id:'policy',vehicle_id:'car',coverage:'OC',insurer:'Test',valid_to:'2027-12-31',remind_days:30}],
+  installments:[{id:'rate',policy_id:'policy',due_date:'2027-01-05',remind_days:7,cents:150000,paid_on:null}]};
+ const rows=currentItems([],[],[],[],new Date(today+'T12:00:00Z'),garage);
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].kind,'Auto');
+ assert.equal(rows[0].url,'/carstory/?vehicle=car');
+});
 test('category lists start collapsed and keep the user choice after a server refresh',async()=>{
  function element(tag='div'){
   return {tag,children:[],dataset:{},listeners:{},open:false,textContent:'',parent:null,
@@ -65,14 +75,14 @@ test('category lists start collapsed and keep the user choice after a server ref
  try{
   await panel.refresh();await new Promise(setImmediate);
   const groups=nodes.currentItems.children;
-  assert.deepEqual(groups.map(group=>group.children[0].children[0].textContent),['Przypomnienia','Prania','Inwestycje']);
+  assert.deepEqual(groups.map(group=>group.children[0].children[0].textContent),['Moje auta','Przypomnienia','Prania','Inwestycje']);
   assert(groups.every(group=>group.open===false));
-  assert.equal(groups[0].children[0].children[1].textContent,'1');
-  groups[0].open=true;groups[0].listeners.toggle();
+  assert.equal(groups[1].children[0].children[1].textContent,'1');
+  groups[1].open=true;groups[1].listeners.toggle();
   await panel.refresh();
-  assert.equal(nodes.currentItems.children[0].open,true);
-  assert.equal(nodes.currentItems.children[1].open,false);
-  nodes.currentItems.children[0].open=false;nodes.currentItems.children[0].listeners.toggle();
-  await panel.refresh();assert.equal(nodes.currentItems.children[0].open,false);
+  assert.equal(nodes.currentItems.children[1].open,true);
+  assert.equal(nodes.currentItems.children[0].open,false);
+  nodes.currentItems.children[1].open=false;nodes.currentItems.children[1].listeners.toggle();
+  await panel.refresh();assert.equal(nodes.currentItems.children[1].open,false);
  }finally{panel.dispose();}
 });

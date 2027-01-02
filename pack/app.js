@@ -94,7 +94,7 @@ function fitFrame(target){
   }
  }catch(error){console.warn('Robisię Pack: nie udało się dopasować widoku aplikacji.',error);}
 }
-function applicationFor(url){if(url.origin!==location.origin)return '';return {'/bill/':'bill','/bill/index.html':'bill','/app/robisie/':'robisie','/app/robisie/index.html':'robisie','/app/':'cleanfleet','/app/index.html':'cleanfleet'}[url.pathname]||'';}
+function applicationFor(url){if(url.origin!==location.origin)return '';return {'/bill/':'bill','/bill/index.html':'bill','/app/robisie/':'robisie','/app/robisie/index.html':'robisie','/carstory/':'carstory','/carstory/index.html':'carstory','/app/':'cleanfleet','/app/index.html':'cleanfleet'}[url.pathname]||'';}
 async function openApplicationLink(url){
  const name=applicationFor(url);if(!name)return;
  const source=current,key='app:'+name,existing=tabs.get(key);

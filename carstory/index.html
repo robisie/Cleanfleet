@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>CarStory</title>
-<link rel="stylesheet" href="./style.css?v=12">
+<link rel="stylesheet" href="./style.css?v=14">
 <script src="/app/vendor/supabase-2.57.4.min.js"></script>
 <script defer src="/app/vendor/jspdf-2.5.1.umd.min.js"></script>
 <script defer src="/app/vendor/jspdf-autotable-3.8.2.min.js"></script>
 <script defer src="/app/reports-font.js"></script>
-<script type="module" src="./app.js?v=13"></script>
+<script type="module" src="./app.js?v=14"></script>
 </head>
 <body>
 <main>
-  <header><p class="eyebrow">Robisię Pack</p><h1><img class="carstory-wordmark" src="./assets/carstory-wordmark.webp" alt="CarStory by Robisię-fer" width="720" height="161"></h1><p>Tankowania, spalanie i wydatki na paliwo</p></header>
+  <header><p class="eyebrow">Robisię Pack</p><h1><img class="carstory-wordmark" src="./assets/carstory-wordmark.webp" alt="CarStory by Robisię-fer" width="720" height="161"></h1><p>Twoje auta: paliwo, serwis, przeglądy i polisy</p></header>
   <p id="status" role="status">Sprawdzam dostęp…</p>
   <button type="button" id="retry" class="secondary" hidden>Odśwież dane</button>
   <div id="dashboard" hidden>
@@ -39,6 +39,18 @@
       </div>
       <button type="button" id="openReport" class="secondary">Raporty PDF</button>
       <p id="scope" class="note"></p>
+    </section>
+    <section id="care" aria-label="Serwis i ubezpieczenia">
+      <div class="care-heading"><div><h2>Do załatwienia</h2><p class="note">Terminy dla wybranego auta lub całego garażu</p></div><div class="actions"><button id="addService" type="button">Dodaj serwis lub przegląd</button><button id="addPolicy" type="button" class="secondary">Dodaj polisę</button></div></div>
+      <div id="careDue" class="care-due" role="list"></div>
+      <h3>Koszty w <span id="careYear"></span> roku</h3>
+      <div id="careCosts" class="care-costs"></div>
+      <div class="care-tabs" role="tablist" aria-label="Dokumentacja samochodów">
+        <button type="button" class="secondary" data-care-tab="service" role="tab">Serwis i przeglądy</button>
+        <button type="button" class="secondary" data-care-tab="policy" role="tab">Ubezpieczenia i raty</button>
+        <button type="button" class="secondary" data-care-tab="documents" role="tab">Dokumenty</button>
+      </div>
+      <div id="careList"></div>
     </section>
     <section>
       <h2>Historia tankowań</h2>
@@ -105,6 +117,44 @@
     <h2 id="editTitle">Edytuj tankowanie</h2>
     <p id="editVehicle" class="note"></p>
     <p id="editStatus" role="status"></p>
+  </dialog>
+  <dialog id="serviceDialog" aria-labelledby="serviceTitle">
+    <h2 id="serviceTitle">Serwis lub przegląd</h2><p role="status"></p>
+    <form id="serviceForm" class="care-form">
+      <label>Auto <select name="vehicle_id" required></select></label>
+      <label>Rodzaj <select name="kind"><option value="service">Serwis</option><option value="inspection">Badanie techniczne / przegląd</option></select></label>
+      <label>Co wykonano <input name="title" maxlength="120" required placeholder="np. wymiana oleju"></label>
+      <div class="fields"><label>Data wykonania <input type="date" name="performed_on" required></label><label>Przebieg (km) <input type="number" name="odometer" min="0" max="99999999" inputmode="numeric"></label><label>Koszt (zł) <input name="amount" inputmode="decimal" placeholder="0,00"></label><label>Warsztat / stacja <input name="provider" maxlength="120"></label></div>
+      <fieldset><legend>Następny termin (opcjonalnie)</legend><div class="fields"><label>Data <input type="date" name="next_due_date"></label><label>Przebieg (km) <input type="number" name="next_due_odometer" min="0" max="99999999" inputmode="numeric"></label><label>Przypomnij wcześniej (dni) <input type="number" name="remind_days" min="0" max="365" value="14"></label></div></fieldset>
+      <label>Zakres prac i uwagi <textarea name="notes" maxlength="4000" rows="3"></textarea></label>
+      <div class="actions"><button>Zapisz</button></div>
+    </form>
+  </dialog>
+  <dialog id="policyDialog" aria-labelledby="policyTitle">
+    <h2 id="policyTitle">Polisa</h2><p role="status"></p>
+    <form id="policyForm" class="care-form">
+      <label>Auto <select name="vehicle_id" required></select></label>
+      <div class="fields"><label>Ubezpieczyciel <input name="insurer" required maxlength="120"></label><label>Numer polisy <input name="policy_number" maxlength="120"></label><label>Zakres <select name="coverage"><option>OC</option><option>OC+AC</option><option>AC</option><option value="INNE">Inne</option></select></label><label>Składka łącznie (zł) <input name="premium" inputmode="decimal" placeholder="0,00"></label></div>
+      <div class="fields"><label>Ważna od <input type="date" name="valid_from" required></label><label>Ważna do <input type="date" name="valid_to" required></label><label>Przypomnij przed końcem (dni) <input type="number" name="remind_days" min="0" max="365" value="30"></label></div>
+      <label>Kontakt / infolinia <input name="contact" maxlength="250"></label><label>Uwagi <textarea name="notes" maxlength="4000" rows="3"></textarea></label>
+      <div class="actions"><button>Zapisz</button></div>
+    </form>
+  </dialog>
+  <dialog id="installmentDialog" aria-labelledby="installmentTitle">
+    <h2 id="installmentTitle">Rata polisy</h2><p role="status"></p>
+    <form id="installmentForm" class="care-form">
+      <label>Polisa <select name="policy_id" required></select></label>
+      <div class="fields"><label>Termin płatności <input type="date" name="due_date" required></label><label>Kwota (zł) <input name="amount" required inputmode="decimal"></label><label>Przypomnij wcześniej (dni) <input type="number" name="remind_days" min="0" max="365" value="7"></label><label>Zapłacono dnia <input type="date" name="paid_on"></label></div>
+      <div class="actions"><button>Zapisz</button></div>
+    </form>
+  </dialog>
+  <dialog id="documentDialog" aria-labelledby="documentTitle">
+    <h2 id="documentTitle">Dodaj dokument</h2><p role="status"></p>
+    <form id="documentForm" class="care-form">
+      <label>Auto <select name="vehicle_id" required></select></label><label>Powiąż z wpisem <select name="related"></select></label>
+      <label>Plik PDF lub zdjęcie (maks. 10 MB) <input type="file" name="file" accept="application/pdf,image/jpeg,image/png,image/webp" required></label>
+      <div class="actions"><button>Dodaj dokument</button></div>
+    </form>
   </dialog>
 </main>
 </body>

@@ -57,3 +57,36 @@ dialog [role=status]:empty{display:none}
 .history-filters label{display:grid;flex:1 1 140px;gap:4px;font-size:.85rem;font-weight:650}
 
 .carstory-wordmark{display:block;width:min(100%,270px);height:auto}
+.care-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.care-heading h2{margin-bottom:2px}
+.care-heading .note{margin:0 0 8px}
+.care-due{display:grid;gap:8px;margin:12px 0 20px}
+.care-item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px;border:1px solid #d6e3d9;border-radius:12px;background:#f5faf7}
+.care-item.urgent{border-color:#dbaa62;background:#fff8ec}
+.care-item.overdue{border-color:#cf7e78;background:#fff0ee}
+.care-item strong,.care-item small{display:block}
+.care-item small{margin-top:4px}
+.care-costs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0 20px}
+.care-costs div{background:#eef6f1;border-radius:10px;padding:10px}
+.care-costs span,.care-costs strong{display:block}
+.care-costs span{font-size:.875rem}
+.care-costs strong{font-size:1.05rem;overflow-wrap:anywhere}
+.care-tabs{display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid #dce6e0;padding-bottom:10px}
+.care-tabs button[aria-selected=true]{background:#176849;color:#fff}
+.care-row{padding:14px 0;border-bottom:1px solid #dce6e0}
+.care-row-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.care-row p{margin:6px 0;white-space:pre-wrap}
+.care-row .actions{margin-top:8px;align-items:center}
+.care-row small{display:block}
+.care-row .care-docs{margin-top:6px}
+.care-row .care-docs button{margin:3px 4px 3px 0}
+.care-form{display:grid;gap:12px;align-items:stretch}
+.care-form label{display:grid;gap:5px}
+.care-form .fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.care-form fieldset{border:1px solid #dce6e0;border-radius:10px;min-width:0}
+.care-form legend{font-weight:700}
+.care-form textarea{font:inherit;font-size:16px;padding:8px;border:1px solid #acbdb3;border-radius:8px;width:100%;resize:vertical}
+.care-form input[type=date]{width:100%}
+.care-form .actions{align-items:center}
+.care-empty{color:#496458;padding:14px 0}
+@media(max-width:650px){.care-costs{grid-template-columns:repeat(2,minmax(0,1fr))}.care-heading .actions button{flex:1 1 160px}.care-item{align-items:flex-start;flex-direction:column}}

@@ -2,7 +2,7 @@ import {buildReport, reportRange, reportPdf} from './reports.mjs?v=8';
 import {administrator, client} from '../pack/auth.js?v=121';
 import {carStoryStorage} from './storage.mjs?v=6';
 import {chronological, consumption, decimal, localDate, periodTotals} from './model.mjs?v=8';
-import {mountGarage} from './garage.mjs?v=4';
+import {mountGarage} from './garage.mjs?v=5';
 
 const $ = id => document.getElementById(id);
 const vehicle = $('vehicle');

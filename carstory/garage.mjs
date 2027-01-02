@@ -63,7 +63,7 @@ export function mountGarage({getData, getStorage, write, onNavigate}) {
     if (file) {
       importFile = file; importDocumentId = crypto.randomUUID();
       $('policyImportInfo').hidden = false;
-      $('policyImportInfo span').textContent = 'Wpisz dane ręcznie. Oryginał PDF zostanie dołączony do polisy.';
+      $('policyImportInfo').querySelector('span').textContent = 'Wpisz dane ręcznie. Oryginał PDF zostanie dołączony do polisy.';
       $('policyImportInstallments').hidden = false;
     }
   };
@@ -79,11 +79,16 @@ export function mountGarage({getData, getStorage, write, onNavigate}) {
     try {
       const parsed = await getStorage().readPolicyPdf(file, password);
       if (!methodDialog.open) return;
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.installments) || !Array.isArray(parsed.uncertain))
+        throw Error('Czytnik nie zwrócił danych polisy. Spróbuj ponownie albo dołącz PDF i uzupełnij pola ręcznie.');
+      const recognized = ['insurer','policy_number','valid_from','valid_to','premium'].filter(key => parsed[key]).length;
+      if (recognized < 2)
+        throw Error('PDF otwarto, ale nie rozpoznano danych polisy. Spróbuj ponownie albo wybierz „Wpisz ręcznie” — plik pozostanie dołączony.');
       methodDialog.close();
       open('policy');
       importFile = file; importDocumentId = crypto.randomUUID();
       $('policyImportInfo').hidden = false;
-      $('policyImportInfo span').textContent = 'Sprawdź wszystkie pola przed zapisem. Oryginał zostanie dołączony do polisy.';
+      $('policyImportInfo').querySelector('span').textContent = 'Sprawdź wszystkie pola przed zapisem. Oryginał zostanie dołączony do polisy.';
       $('policyImportInstallments').hidden = false;
       const f = forms.policy;
       for (const key of ['insurer','policy_number','coverage','valid_from','valid_to','contact'])
@@ -94,8 +99,8 @@ export function mountGarage({getData, getStorage, write, onNavigate}) {
       popups.policy.querySelector('[role=status]').textContent = parsed.uncertain.length
         ? 'Sprawdź szczególnie: ' + parsed.uncertain.join('; ') : 'Sprawdź numery, daty, składkę i raty przed zapisaniem.';
     } catch (error) {
-      if (!methodDialog.open) return;
-      message.textContent = error.message || 'Nie udało się odczytać PDF.';
+      const target = methodDialog.open ? message : popups.policy.querySelector('[role=status]');
+      target.textContent = error.message || 'Nie udało się odczytać PDF.';
       if (['PASSWORD_REQUIRED','INVALID_PASSWORD'].includes(error.code)) {
         passwordBox.hidden = false;
         passwordInput.focus();

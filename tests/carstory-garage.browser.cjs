@@ -1,0 +1,93 @@
+const {chromium} = require('playwright');
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const root = path.resolve(__dirname, '..');
+
+(async () => {
+  const browser = await chromium.launch({headless:true,...(process.env.CF_CHROMIUM_EXECUTABLE ?
+    {executablePath:process.env.CF_CHROMIUM_EXECUTABLE,args:JSON.parse(process.env.CF_CHROMIUM_ARGS || '[]')} : {})});
+  const page = await browser.newPage({viewport:{width:390,height:844}});
+  const errors = []; page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => {
+    const tables = window.__tables = {
+      carstory_vehicles:[], carstory_fuel_entries:[], carstory_service_records:[],
+      carstory_policies:[], carstory_policy_installments:[], carstory_documents:[],
+    };
+    const from = table => {
+      let action = 'read', values, filters = [], mode = 'array';
+      const builder = {
+        select(){return this}, order(){return this}, limit(){return this}, gt(){return this},
+        eq(key,value){filters.push(row => row[key] === value);return this},
+        single(){mode='single';return this}, maybeSingle(){mode='single';return this},
+        upsert(row){action='upsert';values=row;return this},
+        insert(row){action='insert';values=row;return this},
+        update(row){action='update';values=row;return this},
+        delete(){action='delete';return this},
+        then(resolve){
+          let selected = tables[table].filter(row => filters.every(fn => fn(row)));
+          if (action === 'insert' || action === 'upsert') {
+            let row = tables[table].find(item => item.id === values.id);
+            if (!row) {
+              row = {...values,revision:'v1'};tables[table].push(row);
+            }
+            selected = [row];
+          } else if (action === 'update') {
+            selected = selected.map(row => {Object.assign(row, values, {revision:'v2'});return row});
+          } else if (action === 'delete') {
+            tables[table] = tables[table].filter(row => !selected.includes(row));
+          }
+          resolve({data:mode === 'single' ? selected[0] ?? null : selected, error:null});
+        },
+      };
+      return builder;
+    };
+    window.supabase = {createClient:() => ({
+      from, auth:{getUser:async()=>({data:{user:{id:'owner'}}}),onAuthStateChange:()=>{}},
+      rpc:async()=>({data:true}), storage:{from:()=>({})},
+    })};
+  });
+  await page.route('http://localhost:4193/**', route => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname.startsWith('/app/vendor/') || pathname === '/app/reports-font.js')
+      return route.fulfill({contentType:'text/javascript',body:''});
+    const file = path.join(root, pathname === '/carstory/' ? 'carstory/index.html' : pathname.slice(1));
+    if (!fs.existsSync(file)) return route.abort();
+    const ext = path.extname(file);
+    const contentType = {'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.webp':'image/webp'}[ext] || 'text/plain';
+    return route.fulfill({contentType, body:fs.readFileSync(file)});
+  });
+  await page.goto('http://localhost:4193/carstory/');
+  await page.locator('#dashboard').waitFor({state:'visible'});
+  await page.click('#addVehicle');
+  await page.locator('#vehicleForm [name=name]').fill('Auto testowe');
+  await page.locator('#vehicleForm [name=fuel_type]').selectOption('diesel');
+  await page.locator('#vehicleForm button[type=submit], #vehicleForm button').first().click();
+  await page.getByRole('button',{name:'Dodaj serwis lub przegląd'}).click();
+  await page.locator('#serviceForm [name=title]').fill('Wymiana oleju');
+  await page.locator('#serviceForm [name=performed_on]').fill('2027-01-01');
+  await page.locator('#serviceForm [name=odometer]').fill('50000');
+  await page.locator('#serviceForm [name=next_due_odometer]').fill('60000');
+  await page.locator('#serviceForm [name=amount]').fill('400');
+  await page.locator('#serviceForm button').first().click();
+  await page.locator('#careList').getByText('Wymiana oleju').waitFor();
+  await page.click('#addPolicy');
+  await page.locator('#policyForm [name=insurer]').fill('Ubezpieczyciel testowy');
+  await page.locator('#policyForm [name=valid_from]').fill('2027-01-01');
+  await page.locator('#policyForm [name=valid_to]').fill('2028-01-01');
+  await page.locator('#policyForm [name=premium]').fill('1200');
+  await page.locator('#policyForm button').first().click();
+  await page.getByRole('tab',{name:'Ubezpieczenia i raty'}).click();
+  await page.locator('#careList').getByText('Ubezpieczyciel testowy').waitFor();
+  await page.getByRole('button',{name:'Dodaj ratę'}).click();
+  await page.locator('#installmentForm [name=due_date]').fill('2027-01-15');
+  await page.locator('#installmentForm [name=amount]').fill('600');
+  await page.locator('#installmentForm button').first().click();
+  await page.locator('#careDue').getByText(/Rata OC/).waitFor();
+  await page.getByRole('button',{name:'Opłacone'}).click();
+  await page.locator('#careDue').getByText(/Rata OC/).waitFor({state:'detached'});
+  assert.equal(await page.locator('body').evaluate(el => el.scrollWidth <= innerWidth), true);
+  assert.deepEqual(errors, []);
+  await browser.close();
+  console.log('PASS CarStory: serwis, polisa, rata, opłacenie i mobilny układ');
+})().catch(error => {console.error(error);process.exit(1)});

@@ -2,6 +2,7 @@ import {buildReport, reportRange, reportPdf} from './reports.mjs?v=8';
 import {administrator, client} from '../pack/auth.js?v=121';
 import {carStoryStorage} from './storage.mjs?v=4';
 import {chronological, consumption, decimal, localDate, periodTotals} from './model.mjs?v=8';
+import {mountGarage} from './garage.mjs?v=1';
 
 const $ = id => document.getElementById(id);
 const vehicle = $('vehicle');
@@ -13,7 +14,8 @@ dialog.append(editForm);
 const vehicleDialog = $('vehicleDialog');
 const fuelDialog = $('fuelDialog');
 const reportDialog = $('reportDialog');
-const dialogs = [dialog, vehicleDialog, fuelDialog, reportDialog];
+const dialogs = [dialog, vehicleDialog, fuelDialog, reportDialog,
+  $('serviceDialog'), $('policyDialog'), $('installmentDialog'), $('documentDialog')];
 for (const popup of dialogs) {
   const cancel = document.createElement('button');
   cancel.type = 'button';
@@ -39,7 +41,8 @@ const number = new Intl.NumberFormat('pl-PL', {maximumFractionDigits: 3});
 const averageNumber = new Intl.NumberFormat('pl-PL', {minimumFractionDigits: 1, maximumFractionDigits: 1});
 let storage, editing, fuelDraftId, vehicleDraft, selectedVehicle = '';
 let loading, writing = false;
-let data = {vehicles: [], entries: []};
+let data = {vehicles: [], entries: [], services: [], policies: [], installments: [], documents: []};
+let linkedVehicle = new URLSearchParams(location.search).get('vehicle');
 
 function status(message = '') {
   const popup = dialogs.find(item => item.open);
@@ -60,7 +63,8 @@ function refresh() {
     if (storage !== current) return;
     data = next;
     field('date').max = localDate();
-    render();
+    render(linkedVehicle || undefined);
+    linkedVehicle = null;
     $('dashboard').hidden = false;
     $('retry').hidden = true;
     if (!dialogs.some(item => item.open)) status();
@@ -98,6 +102,8 @@ async function write(operation) {
     for (const popup of dialogs) popup.querySelector('form').inert = false;
   }
 }
+
+const garage = mountGarage({getData: () => data, getStorage: () => storage, write, refresh});
 
 function edit(entry, name) {
   editing = entry;
@@ -284,6 +290,7 @@ function render(selected) {
   historyCar.replaceChildren(new Option('Wszystkie auta', ''), ...data.vehicles.map(item => new Option(item.name, item.id)));
   historyCar.value = data.vehicles.some(item => item.id === historySelection) ? historySelection : '';
   renderHistory();
+  garage.render(selectedVehicle);
 }
 
 const reportForm = $('reportForm');
@@ -454,7 +461,18 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refresh();
 });
 window.addEventListener('message', event => {
-  if (event.source === parent && event.origin === location.origin && event.data?.type === 'robisie-pack-activated') refresh();
+  if (event.source !== parent || event.origin !== location.origin) return;
+  if (event.data?.type === 'robisie-pack-activated') refresh();
+  if (event.data?.type === 'robisie-pack-navigate') {
+    try {
+      const url = new URL(event.data.url, location.origin);
+      if (url.origin === location.origin && url.pathname.startsWith('/carstory/')) {
+        linkedVehicle = url.searchParams.get('vehicle');
+        render(linkedVehicle || undefined);
+        linkedVehicle = null;
+      }
+    } catch { /* Ignore malformed navigation from the parent. */ }
+  }
 });
 window.setInterval(() => {
   if (!document.hidden) refresh();
@@ -469,7 +487,8 @@ function lock(message) {
   editing = null;
   vehicleDraft = null;
   $('retry').hidden = true;
-  data = {vehicles: [], entries: []};
+  data = {vehicles: [], entries: [], services: [], policies: [], installments: [], documents: []};
+  garage.reset();
   resetForm();
   render();
   $('dashboard').hidden = true;

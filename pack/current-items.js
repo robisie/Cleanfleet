@@ -1,7 +1,8 @@
 import {warsawDay} from './today-badges.js?v=2';
 import {totals, effectiveReceipts, purchaseNeedsInvoice, purchasePayment, number} from '../app/robisie/core.js?v=1.0.109';
+import {garageDue} from '../carstory/garage-model.mjs?v=1';
 
-export function currentItems(reminders, washes, projects, companies = [], now = new Date()) {
+export function currentItems(reminders, washes, projects, companies = [], now = new Date(), garage = null) {
  const today = warsawDay(now);
  const limit = new Date(today + 'T12:00:00Z');
  limit.setUTCDate(limit.getUTCDate() + 6);
@@ -26,6 +27,13 @@ export function currentItems(reminders, washes, projects, companies = [], now = 
   items.push({kind:'Przypomnienie', title:reminder.title || 'Przypomnienie', date:day,
    detail: reminder.notes || '', module:'reminders', reminderId:reminder.id,
    priority:reminder.priority === 'high' ? 0 : 1});
+ }
+ if (garage) for (const task of garageDue(garage, today)) {
+  if (!task.urgent || !task.car) continue;
+  const detail = [task.date ? 'Termin ' + task.date.split('-').reverse().join('.') : '',
+    task.kmLeft == null ? '' : task.kmLeft < 0 ? 'Przebieg przekroczony o ' + -task.kmLeft + ' km' : 'Pozostało ' + task.kmLeft + ' km'].filter(Boolean).join(' · ');
+  items.push({kind:'Auto', title: task.car + ' · ' + task.title, date:task.date || today,
+    detail, url:'/carstory/?vehicle=' + encodeURIComponent(task.vehicleId), priority:task.overdue ? 0 : 1});
  }
  for (const project of projects) {
   const data = project.payload || {};
@@ -86,17 +94,26 @@ export function mountCurrentItems(db, owner, document, {openModule, openApplicat
     readPages(()=>db.from('wash_records').select('id,company_id,plate,type,wash_date,order_due_date,schedule_proposed_date').is('wash_date',null).or('order_due_date.not.is.null,schedule_proposed_date.not.is.null')),
     readPages(()=>db.from('rs_projects').select('id,contract_number,payload').eq('owner_id',owner)),
     readPages(()=>db.from('companies').select('id,name,short_name')),
+    readPages(()=>db.from('carstory_vehicles').select('id,name')),
+    readPages(()=>db.from('carstory_fuel_entries').select('id,vehicle_id,odometer')),
+    readPages(()=>db.from('carstory_service_records').select('id,vehicle_id,title,next_due_date,next_due_odometer,next_done_on,remind_days')),
+    readPages(()=>db.from('carstory_policies').select('id,vehicle_id,coverage,insurer,valid_to,remind_days')),
+    readPages(()=>db.from('carstory_policy_installments').select('id,policy_id,due_date,cents,paid_on,remind_days')),
    ]);
    if(disposed || paused || run!==generation)return;
-   const failed=results.slice(0,3).map((r,i)=>r.status==='rejected'?['przypomnień','prań','inwestycji'][i]:'').filter(Boolean);
+   const failed=results.map((r,i)=>r.status==='rejected'?['przypomnień','prań','inwestycji','','pojazdów','tankowań','serwisu','polis','rat'][i]:'').filter(Boolean);
    const values=results.map(result=>result.status==='fulfilled'?result.value:[]);
-   const rows=currentItems(...values);
+   const garageData = results.slice(4).every(result=>result.status==='fulfilled') ? {
+    vehicles:values[4], entries:values[5].map(row=>({vehicleId:row.vehicle_id,odometer:row.odometer})),
+    services:values[6], policies:values[7], installments:values[8],
+   } : null;
+   const rows=currentItems(values[0], values[1], values[2], values[3], new Date(), garageData);
    clear();
    count.textContent=String(rows.length);
    message.textContent=failed.length?'Nie udało się pobrać '+failed.join(', ')+'. Spróbuj odświeżyć.':
-    rows.length?'Przypomnienia: 3 dni · Prania: 7 dni · Inwestycje: bieżące sprawy':'Brak bieżących spraw.';
+    rows.length?'Przypomnienia i auta: najbliższe terminy · Prania: 7 dni · Inwestycje: bieżące sprawy':'Brak bieżących spraw.';
    const today=warsawDay();
-   for(const [kind,label] of [['Przypomnienie','Przypomnienia'],['Pranie','Prania'],['Inwestycja','Inwestycje']]) {
+   for(const [kind,label] of [['Auto','Moje auta'],['Przypomnienie','Przypomnienia'],['Pranie','Prania'],['Inwestycja','Inwestycje']]) {
     const items=rows.filter(item=>item.kind===kind);
     const section=document.createElement('details');section.className='current-group';section.dataset.kind=kind;section.open=expanded.has(kind);
     const summary=document.createElement('summary');

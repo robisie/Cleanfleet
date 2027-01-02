@@ -38,15 +38,45 @@ function checkChanged(row) {
 export function carStoryStorage(db) {
   const vehicles = () => db.from('carstory_vehicles');
   const fuel = () => db.from('carstory_fuel_entries');
+  const service = () => db.from('carstory_service_records');
+  const policies = () => db.from('carstory_policies');
+  const installments = () => db.from('carstory_policy_installments');
+  const documents = () => db.from('carstory_documents');
+  const files = () => db.storage.from('carstory-documents');
+  const save = async (table, values, original) => {
+    if (original) {
+      const {id, vehicle_id, policy_id, ...patch} = values;
+      const row = unwrap(await table().update(patch).eq('id', original.id).eq('revision', original.revision)
+        .select().maybeSingle());
+      if (!row) throw Error('Ten wpis zmieniono na innym urządzeniu. Odśwież dane i spróbuj ponownie.');
+      return row;
+    }
+    const id = values.id ?? crypto.randomUUID();
+    unwrap(await table().upsert({id, ...values}, {onConflict: 'id', ignoreDuplicates: true}));
+    const row = unwrap(await table().select().eq('id', id).single());
+    if (Object.entries(values).some(([key, value]) => row[key] !== value))
+      throw Error('Wpis już zapisano z inną treścią. Odśwież dane przed kolejną zmianą.');
+    return row;
+  };
+  const remove = async (table, original) => {
+    const row = unwrap(await table().delete().eq('id', original.id).eq('revision', original.revision)
+      .select('id').maybeSingle());
+    if (!row) throw Error('Ten wpis zmieniono na innym urządzeniu. Odśwież dane i spróbuj ponownie.');
+  };
   return {
     async load() {
-      const [cars, entries] = await Promise.all([
+      const [cars, entries, services, policyRows, paymentRows, documentRows] = await Promise.all([
         readAll(() => vehicles().select('id,name,fuel_type'), 'id'),
         readAll(() => fuel().select(fuelColumns), 'entry_order'),
+        readAll(() => service().select('*'), 'id'),
+        readAll(() => policies().select('*'), 'id'),
+        readAll(() => installments().select('*'), 'id'),
+        readAll(() => documents().select('*'), 'id'),
       ]);
       return {
         vehicles: cars.sort((a, b) => a.name.localeCompare(b.name, 'pl')),
         entries: entries.map(fuelEntry),
+        services, policies: policyRows, installments: paymentRows, documents: documentRows,
       };
     },
 
@@ -78,6 +108,38 @@ export function carStoryStorage(db) {
     async removeFuel(entry) {
       checkChanged(unwrap(await fuel().delete().eq('id', entry.id).eq('revision', entry.revision)
         .select('id').maybeSingle()));
+    },
+    saveService(values, original) { return save(service, values, original); },
+    removeService(row) { return remove(service, row); },
+    savePolicy(values, original) { return save(policies, values, original); },
+    removePolicy(row) { return remove(policies, row); },
+    saveInstallment(values, original) { return save(installments, values, original); },
+    removeInstallment(row) { return remove(installments, row); },
+    async addDocument({vehicleId, serviceId, policyId, file}) {
+      const user = unwrap(await db.auth.getUser()).user;
+      if (!user) throw Error('Sesja wygasła. Zaloguj się ponownie.');
+      const id = crypto.randomUUID();
+      const path = `${user.id}/${vehicleId}/${id}`;
+      unwrap(await files().upload(path, file, {contentType: file.type, upsert: false}));
+      try {
+        return unwrap(await documents().insert({id, vehicle_id: vehicleId,
+          service_id: serviceId || null, policy_id: policyId || null,
+          name: file.name, storage_path: path, mime_type: file.type}).select().single());
+      } catch (error) {
+        await files().remove([path]).catch(() => {});
+        throw error;
+      }
+    },
+    async documentUrl(row) {
+      return unwrap(await files().createSignedUrl(row.storage_path, 60)).signedUrl;
+    },
+    async removeDocument(row) {
+      const removed = unwrap(await documents().delete().eq('id', row.id).eq('storage_path', row.storage_path)
+        .select('id').maybeSingle());
+      if (!removed) throw Error('Dokument został już usunięty. Odśwież dane.');
+      // The private object can be reclaimed later if removal fails after metadata deletion.
+      const result = await files().remove([row.storage_path]);
+      if (result.error) throw Error('Wpis usunięto, ale nie udało się usunąć pliku. Odśwież dane.');
     },
   };
 }

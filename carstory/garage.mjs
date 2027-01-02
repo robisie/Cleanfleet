@@ -24,6 +24,74 @@ export function mountGarage({getData, getStorage, write, onNavigate}) {
   const forms = {service: $('serviceForm'), policy: $('policyForm'), installment: $('installmentForm'), document: $('documentForm')};
   const popups = {service: $('serviceDialog'), policy: $('policyDialog'), installment: $('installmentDialog'), document: $('documentDialog')};
   let selectedVehicle = '', editing = null, draftId = null;
+  let importFile = null, importDocumentId = null;
+  const methodDialog = $('policyMethodDialog');
+  const methodFile = field($('policyMethodForm'), 'file');
+  const installmentRows = $('policyInstallmentRows');
+  function addImportInstallment(row = {}) {
+    const wrapper = label('div', '', 'import-installment');
+    wrapper.dataset.id = crypto.randomUUID();
+    const dateLabel = label('label', 'Termin płatności');
+    const dateInput = document.createElement('input'); dateInput.type = 'date'; dateInput.value = row.due_date || '';
+    const moneyLabel = label('label', 'Kwota (zł)');
+    const moneyInput = document.createElement('input'); moneyInput.inputMode = 'decimal'; moneyInput.value = row.amount || '';
+    dateLabel.append(dateInput); moneyLabel.append(moneyInput);
+    wrapper.append(dateLabel, moneyLabel, button('Usuń ratę', () => wrapper.remove()));
+    installmentRows.append(wrapper);
+  }
+  $('policyAddInstallment').onclick = () => addImportInstallment();
+  function resetImport() {
+    importFile = null; importDocumentId = null;
+    installmentRows.replaceChildren();
+    $('policyImportInfo').hidden = true; $('policyImportInstallments').hidden = true;
+  }
+  function choosePolicyMethod() {
+    resetImport(); $('policyMethodForm').reset();
+    methodDialog.querySelector('[role=status]').textContent = '';
+    methodDialog.showModal();
+  }
+  $('policyManual').onclick = () => {
+    const file = methodFile.files[0];
+    if (file && (file.size > 8388608 || !/\.pdf$/i.test(file.name))) {
+      methodDialog.querySelector('[role=status]').textContent = 'Wybierz PDF do 8 MB albo usuń plik.'; return;
+    }
+    methodDialog.close(); open('policy');
+    if (file) {
+      importFile = file; importDocumentId = crypto.randomUUID();
+      $('policyImportInfo').hidden = false;
+      $('policyImportInfo span').textContent = 'Wpisz dane ręcznie. Oryginał PDF zostanie dołączony do polisy.';
+      $('policyImportInstallments').hidden = false;
+    }
+  };
+  $('policyImportClear').onclick = () => { popups.policy.close(); choosePolicyMethod(); };
+  methodFile.onchange = async () => {
+    const file = methodFile.files[0]; if (!file) return;
+    const message = methodDialog.querySelector('[role=status]');
+    if (file.size > 8388608 || !/\.pdf$/i.test(file.name)) {
+      message.textContent = 'Wybierz PDF do 8 MB.'; return;
+    }
+    methodFile.disabled = true; $('policyManual').disabled = true;
+    message.textContent = 'Odczytuję polisę, to może potrwać kilkadziesiąt sekund…';
+    try {
+      const parsed = await getStorage().readPolicyPdf(file);
+      if (!methodDialog.open) return;
+      methodDialog.close();
+      open('policy');
+      importFile = file; importDocumentId = crypto.randomUUID();
+      $('policyImportInfo').hidden = false;
+      $('policyImportInfo span').textContent = 'Sprawdź wszystkie pola przed zapisem. Oryginał zostanie dołączony do polisy.';
+      $('policyImportInstallments').hidden = false;
+      const f = forms.policy;
+      for (const key of ['insurer','policy_number','coverage','valid_from','valid_to','contact'])
+        field(f, key).value = parsed[key] || (key === 'coverage' ? 'INNE' : '');
+      field(f, 'premium').value = parsed.premium || '';
+      for (const row of parsed.installments) addImportInstallment(row);
+      $('policyTitle').textContent = 'Sprawdź dane odczytane z PDF';
+      popups.policy.querySelector('[role=status]').textContent = parsed.uncertain.length
+        ? 'Sprawdź szczególnie: ' + parsed.uncertain.join('; ') : 'Sprawdź numery, daty, składkę i raty przed zapisaniem.';
+    } catch (error) { message.textContent = error.message || 'Nie udało się odczytać PDF.'; }
+    finally { methodFile.disabled = false; $('policyManual').disabled = false; }
+  };
   const data = () => getData();
   const reportError = (kind, error) => {
     popups[kind].querySelector('[role=status]').textContent = error.message || 'Sprawdź dane formularza.';
@@ -48,6 +116,7 @@ export function mountGarage({getData, getStorage, write, onNavigate}) {
       $('serviceTitle').textContent = row ? 'Edytuj serwis / przegląd' : 'Dodaj serwis lub przegląd';
     }
     if (kind === 'policy') {
+      resetImport();
       for (const key of ['insurer','policy_number','coverage','valid_from','valid_to','contact','notes'])
         field(form, key).value = row?.[key] ?? (key === 'coverage' ? 'OC' : '');
       field(form, 'premium').value = row ? String(row.premium_cents / 100).replace('.', ',') : '';
@@ -117,12 +186,32 @@ export function mountGarage({getData, getStorage, write, onNavigate}) {
     event.preventDefault(); const f = forms.policy;
     try {
       if (field(f, 'valid_to').value < field(f, 'valid_from').value) throw Error('Koniec polisy musi przypadać po jej początku.');
-      writeForm('policy', {id: draftId, vehicle_id: editing?.vehicle_id ?? field(f, 'vehicle_id').value,
+      const values = {id: draftId, vehicle_id: editing?.vehicle_id ?? field(f, 'vehicle_id').value,
         insurer: field(f, 'insurer').value.trim(), policy_number: field(f, 'policy_number').value.trim(),
         coverage: field(f, 'coverage').value, valid_from: field(f, 'valid_from').value,
         valid_to: field(f, 'valid_to').value, premium_cents: validateMoney(field(f, 'premium').value),
         contact: field(f, 'contact').value.trim(), notes: field(f, 'notes').value.trim(),
-        remind_days: Number(field(f, 'remind_days').value)}, 'savePolicy', 'policies');
+        remind_days: Number(field(f, 'remind_days').value)};
+      const payments = importFile ? [...installmentRows.children].map((row, index) => {
+        const [date, amount] = row.querySelectorAll('input');
+        if (!date.value) throw Error(`Rata ${index + 1}: wpisz termin albo usuń pusty wiersz.`);
+        return {id: row.dataset.id, policy_id: draftId, due_date: date.value,
+          cents: validateMoney(amount.value, true), paid_on: null, remind_days: 7};
+      }) : [];
+      if (!importFile) return writeForm('policy', values, 'savePolicy', 'policies');
+      const file = importFile, documentId = importDocumentId;
+      void write(async storage => {
+        const saved = await storage.savePolicy(values);
+        const document = await storage.addDocument({vehicleId: saved.vehicle_id, policyId: saved.id,
+          file, id: documentId});
+        const savedPayments = [];
+        for (const payment of payments) savedPayments.push(await storage.saveInstallment(payment));
+        return () => {
+          data().documents = [...data().documents.filter(row => row.id !== document.id), document];
+          for (const payment of savedPayments) data().installments = [...data().installments.filter(row => row.id !== payment.id), payment];
+          resetImport(); applySaved('policies', saved);
+        };
+      });
     } catch (error) { reportError('policy', error); }
   };
   forms.installment.onsubmit = event => {
@@ -276,6 +365,6 @@ export function mountGarage({getData, getStorage, write, onNavigate}) {
     $('generalDocs').replaceChildren(...documentsList());
   }
   $('addService').onclick = () => { if (!data().vehicles.length) return alert('Najpierw dodaj pojazd.'); open('service'); };
-  $('addPolicy').onclick = () => { if (!data().vehicles.length) return alert('Najpierw dodaj pojazd.'); open('policy'); };
+  $('addPolicy').onclick = () => { if (!data().vehicles.length) return alert('Najpierw dodaj pojazd.'); choosePolicyMethod(); };
   return {render(vehicleId = '') { selectedVehicle = vehicleId; render(); }, reset() { selectedVehicle = ''; editing = null; draftId = null; }};
 }

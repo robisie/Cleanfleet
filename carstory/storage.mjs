@@ -115,16 +115,37 @@ export function carStoryStorage(db) {
     removePolicy(row) { return remove(policies, row); },
     saveInstallment(values, original) { return save(installments, values, original); },
     removeInstallment(row) { return remove(installments, row); },
-    async addDocument({vehicleId, serviceId, policyId, file}) {
+    async readPolicyPdf(file) {
+      if (!file || file.size > 8388608 || !/\.pdf$/i.test(file.name)) throw Error('Wybierz PDF do 8 MB.');
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (String.fromCharCode(...bytes.slice(0, 5)) !== '%PDF-') throw Error('Wybrany plik nie jest poprawnym PDF.');
+      // Base64 is needed by the Edge Function; the PDF is never saved during analysis.
+      let base64 = '';
+      for (let i = 0; i < bytes.length; i += 32768)
+        base64 += String.fromCharCode(...bytes.subarray(i, i + 32768));
+      const result = await db.functions.invoke('carstory-policy-read', {body: {name: file.name, base64: btoa(base64)}});
+      if (result.error) {
+        const detail = await result.error.context?.json?.().catch(() => null);
+        throw Error(detail?.error || 'Nie udało się odczytać PDF. Spróbuj ponownie albo wpisz polisę ręcznie.');
+      }
+      if (result.data?.error) throw Error(result.data.error);
+      return result.data;
+    },
+    async addDocument({vehicleId, serviceId, policyId, file, id: requestedId}) {
       const user = unwrap(await db.auth.getUser()).user;
       if (!user) throw Error('Sesja wygasła. Zaloguj się ponownie.');
-      const id = crypto.randomUUID();
+      const id = requestedId || crypto.randomUUID();
+      if (requestedId) {
+        const existing = unwrap(await documents().select('*').eq('id', id).maybeSingle());
+        if (existing) return existing;
+      }
       const path = `${user.id}/${vehicleId}/${id}`;
-      unwrap(await files().upload(path, file, {contentType: file.type, upsert: false}));
+      const uploaded = await files().upload(path, file, {contentType: file.type || 'application/pdf', upsert: false});
+      if (uploaded.error && !(requestedId && (uploaded.error.statusCode === '409' || /already exists|duplicate/i.test(uploaded.error.message)))) throw uploaded.error;
       try {
         return unwrap(await documents().insert({id, vehicle_id: vehicleId,
           service_id: serviceId || null, policy_id: policyId || null,
-          name: file.name, storage_path: path, mime_type: file.type}).select().single());
+          name: file.name, storage_path: path, mime_type: file.type || 'application/pdf'}).select().single());
       } catch (error) {
         await files().remove([path]).catch(() => {});
         throw error;

@@ -1,5 +1,6 @@
 const DATE = /(?<!\d)(?:20\d{2}[-./](?:0?[1-9]|1[0-2])[-./](?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])[-./](?:0?[1-9]|1[0-2])[-./]20\d{2})(?!\d)/g;
 const MONEY = /(?<![\d.])(?:\d{1,3}(?:[ .]\d{3})+|\d+)(?:[,.]\d{2})?\s*(?:zł|PLN)(?!\p{L})|(?<!\d)\d+(?:[,.]\d{2})(?!\d)/giu;
+const SCHEDULE_PAIR = new RegExp(`(${DATE.source})\\s*(?:r\\.)?\\s*[-–—:]\\s*(${MONEY.source})`, 'giu');
 const strip = value => String(value || '').replace(/\s+/g, ' ').trim();
 const iso = value => {
   const parts = value.split(/[-./]/);
@@ -20,8 +21,8 @@ const amounts = value => [...value.replace(DATE, ' ').matchAll(MONEY)].map(match
 export function extractPolicy(input) {
   const lines = input.map(strip).filter(Boolean);
   const text = lines.join('\n');
-  const valueAfter = (pattern, limit = 120) => {
-    for (let index = 0; index < lines.length; index++) {
+  const valueAfter = (pattern, limit = 120, maxIndex = lines.length) => {
+    for (let index = 0; index < Math.min(maxIndex, lines.length); index++) {
       const match = lines[index].match(pattern);
       if (!match) continue;
       const sameLine = strip(lines[index].slice(match.index + match[0].length).replace(/^[:\s#-]+/, ''));
@@ -30,13 +31,16 @@ export function extractPolicy(input) {
     }
     return '';
   };
-  const insurer = valueAfter(/(?:ubezpieczyciel|zakład ubezpieczeń|towarzystwo ubezpieczeń)\s*[:\-]?/i);
-  const number = valueAfter(/(?:numer|nr)\s*polisy\s*[:\-]?|polisa\s*(?:nr|numer)\s*[:\-]?/i);
-  const period = valueAfter(/(?:okres (?:ubezpieczenia|ochrony)|ochrona ubezpieczeniowa|ważnoś[ćc] polisy)\s*[:\-]?/i, 220);
-  let [valid_from = '', valid_to = ''] = dates(period);
-  if (!valid_to && valid_from) {
-    const index = lines.findIndex(line => line.includes(period));
-    valid_to = dates(lines[index + 1] || '')[0] || '';
+  const brand = lines.slice(0, 25).join(' ');
+  const insurer = /\bPZU Auto\b/i.test(brand) ? 'PZU SA' :
+    valueAfter(/(?:ubezpieczyciel|zakład ubezpieczeń|towarzystwo ubezpieczeń)\s*[:\-]?/i, 120, 45);
+  const number = valueAfter(/(?:numer|nr)\s*polisy\s*[:\-]?|polisa\s*(?:nr|numer)\s*[:\-]?/i)
+    .match(/^[A-Z0-9][A-Z0-9/._-]{3,}/i)?.[0] || '';
+  let valid_from = '', valid_to = '';
+  const periodIndex = lines.findIndex(line => /(?:okres (?:ubezpieczenia|ochrony)|ochrona ubezpieczeniowa|ważnoś[ćc] polisy)\s*[:\-]?/i.test(line));
+  if (periodIndex >= 0) {
+    const periodDates = dates(lines.slice(periodIndex, periodIndex + 3).join(' '));
+    [valid_from = '', valid_to = ''] = periodDates;
   }
   const premiumLine = valueAfter(/(?:składka (?:łączna|całkowita|za cały okres|do zapłaty)|razem do zapłaty)\s*[:\-]?/i, 100);
   const premium = amounts(premiumLine)[0] || '';
@@ -44,13 +48,24 @@ export function extractPolicy(input) {
   const ac = /\bAC\b|auto\s*casco/i.test(text);
   const coverage = oc && ac ? 'OC+AC' : oc ? 'OC' : ac ? 'AC' : 'INNE';
   const installments = [];
-  for (const line of lines) {
-    if (!/\brata\b|termin (?:płatności|zapłaty)/i.test(line)) continue;
-    const due_date = dates(line)[0], amount = amounts(line)[0];
-    if (!due_date || !amount) continue;
-    if (!installments.some(item => item.due_date === due_date && item.amount === amount))
-      installments.push({due_date, amount});
+  const scheduleStart = lines.findIndex(line => /harmonogram płatności/i.test(line));
+  const scheduleEnd = scheduleStart < 0 ? -1 : lines.findIndex((line, index) => index > scheduleStart && /jak się z nami skontaktować|zakres ubezpieczenia/i.test(line));
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    const inSchedule = scheduleStart >= 0 && index >= scheduleStart && (scheduleEnd < 0 || index < scheduleEnd);
+    if (inSchedule) {
+      for (const match of line.matchAll(SCHEDULE_PAIR)) {
+        const due_date = dates(match[1])[0], amount = amounts(match[2])[0];
+        if (due_date && amount && !installments.some(item => item.due_date === due_date && item.amount === amount))
+          installments.push({due_date, amount});
+      }
+    } else if (scheduleStart < 0 && /\brata\b|termin (?:płatności|zapłaty)/i.test(line)) {
+      const due_date = dates(line)[0], amount = amounts(line)[0];
+      if (due_date && amount && !installments.some(item => item.due_date === due_date && item.amount === amount))
+        installments.push({due_date, amount});
+    }
   }
+  installments.sort((a,b) => a.due_date.localeCompare(b.due_date));
   const contact = valueAfter(/(?:infolinia|telefon (?:kontaktowy|do ubezpieczyciela))\s*[:\-]?/i, 250);
   const uncertain = [];
   if (!insurer) uncertain.push('ubezpieczyciel');
@@ -59,6 +74,8 @@ export function extractPolicy(input) {
   if (!premium) uncertain.push('składka łączna');
   if (coverage === 'INNE') uncertain.push('zakres OC/AC');
   if (!installments.length) uncertain.push('brak jednoznacznego harmonogramu rat — możesz dodać raty ręcznie');
+  if (installments.length > 1 && premium && Math.abs(installments.reduce((sum, item) => sum + Math.round(Number(item.amount) * 100), 0) - Math.round(Number(premium) * 100)) > 1)
+    uncertain.push('suma odczytanych rat różni się od składki łącznej — sprawdź harmonogram w PDF');
   return {insurer, policy_number: number, coverage, valid_from, valid_to, premium, contact,
     installments: installments.slice(0, 24), uncertain};
 }

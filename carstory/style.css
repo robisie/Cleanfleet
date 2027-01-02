@@ -71,8 +71,16 @@ dialog [role=status]:empty{display:none}
 .care-costs span,.care-costs strong{display:block}
 .care-costs span{font-size:.875rem}
 .care-costs strong{font-size:1.05rem;overflow-wrap:anywhere}
-.care-tabs{display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid #dce6e0;padding-bottom:10px}
-.care-tabs button[aria-selected=true]{background:#176849;color:#fff}
+.carstory-tabs{display:flex;gap:5px;margin:18px 0 0;border-bottom:2px solid #176849;overflow-x:auto;scrollbar-width:thin}
+.carstory-tabs button{flex:1 0 auto;min-width:135px;padding:12px 18px;border:1px solid #cadbd0;border-bottom:0;border-radius:12px 12px 0 0;background:#eaf1ed;color:#294a3d;font-weight:700;white-space:nowrap}
+.carstory-tabs button[aria-selected=true]{background:#fff;color:#155f42;border-color:#176849;box-shadow:inset 0 3px #176849}
+.carstory-tabs button:focus-visible{outline:3px solid #176849;outline-offset:-4px}
+.carstory-pane>section:first-child{margin-top:0;border-top-left-radius:0;border-top-right-radius:0}
+.pane-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.pane-heading h2{margin-bottom:2px}
+.pane-heading .note{margin:0}
+.pane-heading .actions{align-items:center}
+.dashboard-note{padding:0 12px 12px}
 .care-row{padding:14px 0;border-bottom:1px solid #dce6e0}
 .care-row-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .care-row p{margin:6px 0;white-space:pre-wrap}
@@ -90,3 +98,4 @@ dialog [role=status]:empty{display:none}
 .care-form .actions{align-items:center}
 .care-empty{color:#496458;padding:14px 0}
 @media(max-width:650px){.care-costs{grid-template-columns:repeat(2,minmax(0,1fr))}.care-heading .actions button{flex:1 1 160px}.care-item{align-items:flex-start;flex-direction:column}}
+@media(max-width:650px){.carstory-tabs button{flex:0 0 auto;min-width:125px}.pane-heading .actions{width:100%}.pane-heading .actions button{flex:1 1 140px}}

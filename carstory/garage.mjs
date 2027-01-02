@@ -1,5 +1,5 @@
 import {decimal, localDate} from './model.mjs';
-import {garageCosts, garageDue, currentOdometers} from './garage-model.mjs';
+import {garageCosts, garageDue} from './garage-model.mjs';
 
 const $ = id => document.getElementById(id);
 const money = new Intl.NumberFormat('pl-PL', {style: 'currency', currency: 'PLN'});
@@ -20,10 +20,10 @@ const validateMoney = (value, required = false) => {
 };
 const odometer = input => input.value === '' ? null : input.valueAsNumber;
 
-export function mountGarage({getData, getStorage, write, refresh}) {
+export function mountGarage({getData, getStorage, write, onNavigate}) {
   const forms = {service: $('serviceForm'), policy: $('policyForm'), installment: $('installmentForm'), document: $('documentForm')};
   const popups = {service: $('serviceDialog'), policy: $('policyDialog'), installment: $('installmentDialog'), document: $('documentDialog')};
-  let selectedVehicle = '', tab = 'service', editing = null, draftId = null;
+  let selectedVehicle = '', editing = null, draftId = null;
   const data = () => getData();
   const reportError = (kind, error) => {
     popups[kind].querySelector('[role=status]').textContent = error.message || 'Sprawdź dane formularza.';
@@ -228,7 +228,8 @@ export function mountGarage({getData, getStorage, write, refresh}) {
     article.append(actions); return article;
   }
   function documentsList() {
-    const rows = data().documents.filter(row => !selectedVehicle || row.vehicle_id === selectedVehicle)
+    const rows = data().documents.filter(row => !row.service_id && !row.policy_id &&
+      (!selectedVehicle || row.vehicle_id === selectedVehicle))
       .sort((a,b) => b.created_at.localeCompare(a.created_at));
     const list = rows.map(row => {
       const article = label('article', '', 'care-row');
@@ -258,7 +259,7 @@ export function mountGarage({getData, getStorage, write, refresh}) {
       summary.append(label('strong', `${item.car} · ${item.title}`), label('small',
         `${item.date ? 'Termin ' + dateText(item.date) : ''}${item.kmLeft != null ? (item.date ? ' · ' : '') + (item.kmLeft < 0 ? 'Przebieg przekroczony o ' + -item.kmLeft : 'Pozostało ' + item.kmLeft) + ' km' : ''}${item.cents == null ? '' : ' · ' + money.format(item.cents / 100)}`));
       row.append(summary, button(item.overdue ? 'Po terminie' : item.urgent ? 'Wkrótce' : 'Szczegóły', () => {
-        tab = item.type === 'service' ? 'service' : 'policy'; render(); $('careList').scrollIntoView({behavior: 'smooth'});
+        onNavigate(item.type === 'service' ? 'service' : 'policy');
       }));
       return row;
     }) : [label('p', 'Brak terminów. Dodaj serwis, przegląd lub polisę, aby je śledzić.', 'care-empty')]));
@@ -266,14 +267,14 @@ export function mountGarage({getData, getStorage, write, refresh}) {
     const costs = garageCosts(all, localDate().slice(0,4), selectedVehicle);
     $('careCosts').replaceChildren(...[['Paliwo',costs.fuel],['Serwis',costs.service],['Polisy',costs.insurance],['Razem',costs.total]]
       .map(([name, cents]) => { const box = label('div', ''); box.append(label('span', name),label('strong', money.format(cents / 100))); return box; }));
-    for (const nav of document.querySelectorAll('[data-care-tab]')) nav.setAttribute('aria-selected', String(nav.dataset.careTab === tab));
-    const visible = tab === 'service' ? all.services.filter(row => !selectedVehicle || row.vehicle_id === selectedVehicle)
-      .sort((a,b) => b.performed_on.localeCompare(a.performed_on)).map(serviceRow)
-      : tab === 'policy' ? all.policies.filter(row => !selectedVehicle || row.vehicle_id === selectedVehicle)
-        .sort((a,b) => b.valid_to.localeCompare(a.valid_to)).map(policyRow) : documentsList();
-    $('careList').replaceChildren(...(visible.length ? visible : [label('p', 'Brak wpisów w tej zakładce.', 'care-empty')]));
+    const services = all.services.filter(row => !selectedVehicle || row.vehicle_id === selectedVehicle)
+      .sort((a,b) => b.performed_on.localeCompare(a.performed_on)).map(serviceRow);
+    $('serviceList').replaceChildren(...(services.length ? services : [label('p', 'Brak serwisów i przeglądów dla tego wyboru.', 'care-empty')]));
+    const policies = all.policies.filter(row => !selectedVehicle || row.vehicle_id === selectedVehicle)
+      .sort((a,b) => b.valid_to.localeCompare(a.valid_to)).map(policyRow);
+    $('policyList').replaceChildren(...(policies.length ? policies : [label('p', 'Brak polis dla tego wyboru.', 'care-empty')]));
+    $('generalDocs').replaceChildren(...documentsList());
   }
-  for (const nav of document.querySelectorAll('[data-care-tab]')) nav.onclick = () => { tab = nav.dataset.careTab; render(); };
   $('addService').onclick = () => { if (!data().vehicles.length) return alert('Najpierw dodaj pojazd.'); open('service'); };
   $('addPolicy').onclick = () => { if (!data().vehicles.length) return alert('Najpierw dodaj pojazd.'); open('policy'); };
   return {render(vehicleId = '') { selectedVehicle = vehicleId; render(); }, reset() { selectedVehicle = ''; editing = null; draftId = null; }};

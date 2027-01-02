@@ -2,7 +2,7 @@ import {buildReport, reportRange, reportPdf} from './reports.mjs?v=8';
 import {administrator, client} from '../pack/auth.js?v=121';
 import {carStoryStorage} from './storage.mjs?v=4';
 import {chronological, consumption, decimal, localDate, periodTotals} from './model.mjs?v=8';
-import {mountGarage} from './garage.mjs?v=1';
+import {mountGarage} from './garage.mjs?v=2';
 
 const $ = id => document.getElementById(id);
 const vehicle = $('vehicle');
@@ -103,7 +103,33 @@ async function write(operation) {
   }
 }
 
-const garage = mountGarage({getData: () => data, getStorage: () => storage, write, refresh});
+let activeTab = 'overview';
+const tabButtons = [...document.querySelectorAll('[data-carstory-tab]')];
+function selectTab(name, {focus = false, scroll = false} = {}) {
+  if (!tabButtons.some(button => button.dataset.carstoryTab === name)) return;
+  activeTab = name;
+  for (const button of tabButtons) {
+    const selected = button.dataset.carstoryTab === name;
+    button.setAttribute('aria-selected', String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    $(button.getAttribute('aria-controls')).hidden = !selected;
+    if (selected && focus) button.focus();
+  }
+  if (scroll) $('carstoryTabs').scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+for (const button of tabButtons) {
+  button.onclick = () => selectTab(button.dataset.carstoryTab);
+  button.onkeydown = event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const position = tabButtons.indexOf(button);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabButtons.length - 1
+      : (position + (event.key === 'ArrowRight' ? 1 : tabButtons.length - 1)) % tabButtons.length;
+    selectTab(tabButtons[next].dataset.carstoryTab, {focus: true});
+  };
+}
+const garage = mountGarage({getData: () => data, getStorage: () => storage, write,
+  onNavigate: name => selectTab(name, {scroll: true})});
 
 function edit(entry, name) {
   editing = entry;
@@ -234,15 +260,13 @@ function updateFuelOptions() {
   field('fuel_type').required = !car?.fuel_type;
 }
 
-const historyCar = $('historyCar');
 const historyFuel = $('historyFuel');
 const historyFill = $('historyFill');
 historyFuel.append(...['diesel', 'diesel_premium', '95', '98'].map(type => new Option(fuelTypes[type], type)),
   new Option('Brak danych', 'unknown'));
-for (const filter of [historyCar, historyFuel, historyFill]) filter.addEventListener('change', renderHistory);
+for (const filter of [historyFuel, historyFill]) filter.addEventListener('change', renderHistory);
 
 function renderHistory() {
-  const car = historyCar.value;
   const fuel = historyFuel.value;
   const fill = historyFill.value;
   const previous = new Map();
@@ -251,18 +275,18 @@ function renderHistory() {
     const odometer = previous.get(entry.vehicleId);
     previous.set(entry.vehicleId, entry.odometer);
     const fillType = entry.full == null ? 'unknown' : entry.full ? 'full' : 'partial';
-    if ((car && entry.vehicleId !== car) || (fuel && (entry.fuel_type ?? 'unknown') !== fuel) ||
+    if ((selectedVehicle && entry.vehicleId !== selectedVehicle) || (fuel && (entry.fuel_type ?? 'unknown') !== fuel) ||
         (fill && fillType !== fill)) continue;
     const distance = odometer == null || entry.odometer == null ? null : entry.odometer - odometer;
-    rows.push(historyRow(entry, !car, distance));
+    rows.push(historyRow(entry, !selectedVehicle, distance));
   }
   $('empty').hidden = rows.length > 0;
-  $('empty').textContent = data.entries.length ? 'Brak tankowań pasujących do filtrów.' : 'Brak zapisanych tankowań.';
+  $('empty').textContent = data.entries.some(entry => !selectedVehicle || entry.vehicleId === selectedVehicle)
+    ? 'Brak tankowań pasujących do filtrów.' : 'Brak zapisanych tankowań dla tego wyboru.';
   $('history').replaceChildren(...rows.reverse());
 }
 
 function render(selected) {
-  const historySelection = selected ?? historyCar.value;
   selected ??= selectedVehicle;
   const car = data.vehicles.find(item => item.id === selected);
   selectedVehicle = car?.id ?? '';
@@ -287,8 +311,6 @@ function render(selected) {
     ? number.format(result.km) + ' km w zamkniętych pomiarach'
     : 'Potrzebne dwa tankowania do pełna i dodatni dystans.';
   $('scope').textContent = 'Wydatki według dat tankowania · ' + (selectedVehicle ? 'wybrane auto' : 'wszystkie auta');
-  historyCar.replaceChildren(new Option('Wszystkie auta', ''), ...data.vehicles.map(item => new Option(item.name, item.id)));
-  historyCar.value = data.vehicles.some(item => item.id === historySelection) ? historySelection : '';
   renderHistory();
   garage.render(selectedVehicle);
 }
@@ -479,7 +501,7 @@ window.setInterval(() => {
 }, 30000);
 
 function lock(message) {
-  historyCar.value = historyFuel.value = historyFill.value = '';
+  historyFuel.value = historyFill.value = '';
   clearReportPreview();
   storage = null;
   for (const popup of dialogs) if (popup.open) popup.close();
@@ -489,6 +511,7 @@ function lock(message) {
   $('retry').hidden = true;
   data = {vehicles: [], entries: [], services: [], policies: [], installments: [], documents: []};
   garage.reset();
+  selectTab('overview');
   resetForm();
   render();
   $('dashboard').hidden = true;
